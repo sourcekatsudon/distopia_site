@@ -1,59 +1,481 @@
-import * as THREE from '../../vendor/three.module.js';
-import {createRailgun} from './weapon.js';
-import {createCompactWeapon} from './compact-weapons.js';
-import {weaponDefinition} from './weapon-defs.js';
+import { sculpt } from './sculpt.js';
+import { weaponDefinition } from './weapon-defs.js';
 
-// Render facade only: gameplay state and progression remain in the controller.
-export function createWeaponModel(level=1,{quality='high'}={}){
- const definition=weaponDefinition(level),model=definition.level<3?createCompactWeapon(definition.level,{quality}):createRailgun({quality});
- const evolution=definition.level>3?createEvolution(model.root,definition.level,quality):null;
- const forwarded={time:0,speed:0,sprinting:false,charge:0,energy:100,reload:-1,reducedMotion:false,deploy:1,grounded:true},number=(v,f)=>Number.isFinite(v)?v:f;let disposed=false;
- return{root:model.root,muzzle:model.muzzle,
-  prepare(){if(!disposed)model.prepare?.();},
-  fire(power=1){if(disposed)return;model.fire(power);evolution?.fire(power);},
-  update(dt,state={}){if(disposed)return;state=state||{};dt=Math.max(0,number(dt,0));forwarded.time=number(state.time,0);forwarded.speed=number(state.speed,0);forwarded.sprinting=!!state.sprinting;forwarded.charge=definition.charge?Math.max(0,Math.min(1,number(state.charge,0))):0;forwarded.energy=definition.level<3?Math.max(0,Math.min(definition.capacity,number(state.energy,definition.capacity))):Math.max(0,Math.min(100,number(state.energy,definition.capacity)/definition.capacity*100));forwarded.reload=number(state.reload,-1);forwarded.reducedMotion=!!state.reducedMotion;forwarded.deploy=Math.max(0,Math.min(1,number(state.deploy,1)));forwarded.grounded=state.grounded!==false;model.update(dt,forwarded);evolution?.update(dt,forwarded);},
-  inspect(){return{...model.inspect(),level:definition.level,id:definition.id,capacity:definition.capacity,evolution:evolution?.inspect()??null};},
-  dispose(){if(disposed)return;disposed=true;evolution?.dispose();model.dispose();},
- };
-}
+const PI = Math.PI,
+  clamp = (x) => Math.min(1, Math.max(0, x));
+const accents = [0, 0x10ebff, 0x48ffbf, 0x17caff, 0x5799ff, 0xb18cff];
 
-function createEvolution(root,level,quality){
- const rig=root.getObjectByName('recoil cradle')||root,high=quality==='high',omega=level===5,geometries=new Set(),materials=new Set(),instances=[],rings=[],panels=[],mounted=new THREE.Group();mounted.name=omega?'OMEGA / triple phase accelerator':'EX / dual reactor accelerator';rig.add(mounted);
- const originalReactor=root.getObjectByName('exposed blue reactor and radiating energy streams');if(originalReactor&&omega)originalReactor.scale.setScalar(1.12);
- const G=g=>(geometries.add(g),g),M=m=>(materials.add(m),m),steel=M(new THREE.MeshStandardMaterial({color:0x536775,metalness:.85,roughness:.42})),dark=M(new THREE.MeshStandardMaterial({color:0x10202d,metalness:.78,roughness:.64})),glow=M(new THREE.MeshBasicMaterial({color:new THREE.Color(.035,.45,1.15),toneMapped:false})),white=M(new THREE.MeshBasicMaterial({color:new THREE.Color(.18,.74,1.35),toneMapped:false}));
- const mesh=(g,m,p,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);p.add(o);return o;};
- const cube=G(new THREE.BoxGeometry(1,1,1)),outerG=G(new THREE.TorusGeometry(.124,.018,5,high?24:12)),innerG=G(new THREE.TorusGeometry(.095,.009,5,high?22:12,Math.PI*1.55)),coreG=G(new THREE.IcosahedronGeometry(.039,1)),sleeveG=G(new THREE.CylinderGeometry(.09,.09,.09,high?12:8));
- const auxCount=omega?2:1;
- for(let i=0;i<auxCount;i++){
-  const reactor=new THREE.Group();reactor.name='auxiliary phase reactor '+(i+2);reactor.position.set(-.31,.205,-.43-i*.52);mounted.add(reactor);reactor.rotation.y=-Math.PI/2;
-  mesh(sleeveG,dark,reactor,0,0,-.025,Math.PI/2);mesh(outerG,steel,reactor);const a=mesh(innerG,glow,reactor,0,0,.022,.24),b=mesh(innerG,white,reactor,0,0,.039,-.32,0,.8);b.scale.setScalar(.71);mesh(coreG,white,reactor,0,0,.040);rings.push({a,b,reactor});
-  for(let k=0;k<4;k++){const f=mesh(cube,dark,reactor,Math.cos(k*Math.PI/2)*.125,Math.sin(k*Math.PI/2)*.125,-.015,0,0,k*Math.PI/2);f.scale.set(.055,.035,.075);}
- }
- // Additional accelerator hardware has a dark structural shell and emissive inset.
- const collarG=G(new THREE.TorusGeometry(.285,.013,4,high?16:10,Math.PI*.43)),limiterCount=omega?12:6,limiters=new THREE.InstancedMesh(collarG,glow,limiterCount);limiters.name='evolved instanced phase limiters';limiters.instanceMatrix.setUsage(THREE.DynamicDrawUsage);limiters.frustumCulled=false;mounted.add(limiters);instances.push(limiters);const dummy=new THREE.Object3D();
- const points=[[-.09,-.02],[.08,-.035],[.13,.02],[.07,.07],[-.08,.075]],shape=new THREE.Shape();points.forEach(([x,y],i)=>i?shape.lineTo(x,y):shape.moveTo(x,y));shape.closePath();const panelG=G(new THREE.ExtrudeGeometry(shape,{depth:.045,bevelEnabled:true,bevelSize:.008,bevelThickness:.006,bevelSegments:1,curveSegments:1}));panelG.translate(0,0,-.0225);
- for(const sign of[-1,1])for(let i=0;i<(omega?3:2);i++){const hinge=new THREE.Group();hinge.name='evolved expanding armor '+sign+'/'+i;hinge.position.set(sign*.19,.115,-.14-i*.25);mounted.add(hinge);mesh(panelG,dark,hinge,sign*.06,0,0,0,Math.PI/2);const l=mesh(cube,glow,hinge,sign*.085,.057,-.01);l.scale.set(.012,.014,.14);panels.push({hinge,sign,i});}
- // A larger open muzzle assembly only on Ω; it never fills the central bore.
- if(omega)for(let i=0;i<4;i++){const prong=new THREE.Group();prong.position.z=-1.97;prong.rotation.z=Math.PI/4+i*Math.PI/2;mounted.add(prong);const a=mesh(cube,steel,prong,0,.20,-.035,.18);a.scale.set(.07,.095,.30);const b=mesh(cube,white,prong,0,.151,-.09);b.scale.set(.034,.015,.25);}
- const streams=omega?8:4,steps=high?7:4,segments=streams*steps,positions=new Float32Array(segments*12),uv=new Float32Array(segments*8),index=new Uint16Array(segments*6);
- for(let i=0;i<segments;i++){const k=i*4,j=i%steps;uv.set([0,j/steps,1,j/steps,0,(j+1)/steps,1,(j+1)/steps],i*8);index.set([k,k+1,k+2,k+1,k+3,k+2],i*6);}
- const streamG=G(new THREE.BufferGeometry());streamG.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));streamG.setAttribute('uv',new THREE.BufferAttribute(uv,2));streamG.setIndex(new THREE.BufferAttribute(index,1));
- const uniform={time:{value:0},charge:{value:0},heat:{value:0},strength:{value:1}},streamM=M(new THREE.ShaderMaterial({uniforms:uniform,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,toneMapped:false,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 v;uniform float time,charge,heat,strength;void main(){float edge=pow(max(0.,1.-abs(v.x*2.-1.)),1.7);float wave=pow(.5+.5*sin(v.y*65.-time*(8.+charge*15.)),7.);float a=edge*(.12+wave*.4+charge*.26+heat*.4)*sin(v.y*3.14159)*strength;gl_FragColor=vec4(.04,.42+charge*.25,1.25+heat*.5,a);}'}));const streamMesh=new THREE.Mesh(streamG,streamM);streamMesh.frustumCulled=false;streamMesh.name='whole weapon evolved energy streams';mounted.add(streamMesh);
- // Only fixed siblings are combined: the two gyro rings and articulated shutters stay separate.
- const animated=new Set(rings.flatMap(r=>[r.a,r.b]));animated.add(limiters);animated.add(streamMesh);
- function batch(parent){for(const child of [...parent.children])if(child.isGroup)batch(child);const bins=new Map();for(const o of parent.children)if(o.isMesh&&!animated.has(o)){if(!bins.has(o.material))bins.set(o.material,[]);bins.get(o.material).push(o);}for(const[m,list]of bins){if(list.length<2)continue;const arrays={position:[],normal:[],uv:[]};for(const o of list){o.updateMatrix();const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();g.applyMatrix4(o.matrix);for(const k in arrays){const a=g.getAttribute(k);if(a)for(const v of a.array)arrays[k].push(v);}g.dispose();parent.remove(o);}const g=G(new THREE.BufferGeometry());for(const k in arrays)g.setAttribute(k,new THREE.Float32BufferAttribute(arrays[k],k==='uv'?2:3));mesh(g,m,parent);}}
- batch(mounted);
- let heat=0,dead=false,lastCharge=0,lastTime=0;
- function fire(power=1){if(dead)return;heat=Math.min(1.4,.5+(Number.isFinite(power)?power:1)*.15);}
- function update(dt,s){if(dead)return;dt=Number.isFinite(dt)?Math.max(0,dt):0;heat*=Math.exp(-dt*8);const t=s.reducedMotion?0:(Number.isFinite(s.time)?s.time:0),ch=Math.max(0,Math.min(1,s.charge||0)),rp=s.reload??-1,power=rp>=0?.12:Math.max(.30,(s.energy??100)/100);lastTime=t;lastCharge=ch;
-  for(let i=0;i<rings.length;i++){const r=rings[i];r.a.rotation.z=t*(.8+ch*5)*(i%2?-1:1);r.b.rotation.z=-t*(1.2+ch*7);r.reactor.position.y=.205+Math.sin(t*1.4+i)*.006;}
-  for(let i=0;i<limiterCount;i++){const row=Math.floor(i/3),part=i%3;dummy.position.set(0,0,-.64-row*(omega?.29:.45)-ch*.055+Math.sin(t*2+row)*.025);dummy.rotation.set(0,0,part*Math.PI*2/3+t*(.22+ch*1.9)*(row%2?-1:1));dummy.scale.setScalar(1-(row%3)*.035+ch*.03);dummy.updateMatrix();limiters.setMatrixAt(i,dummy.matrix);}limiters.instanceMatrix.needsUpdate=true;
-  for(const p of panels)p.hinge.rotation.z=p.sign*(.04+ch*(omega?.65:.42)+heat*.18+Math.sin(t*2+p.i)*.008);
-  glow.color.setRGB(.025,(.35+ch*.25+heat*.2)*power,(1.0+ch*.5+heat*.35)*power);white.color.setRGB(.16*power,(.62+ch*.15)*power,(1.3+ch*.4+heat*.25)*power);
-  uniform.time.value=t;uniform.charge.value=ch;uniform.heat.value=heat;uniform.strength.value=power;
-  let n=0;for(let i=0;i<streams;i++){const phase=i*2.399963;for(let j=0;j<steps;j++){for(let end=0;end<2;end++){const u=(j+end)/steps,a=phase+u*2.7+t*(.35+ch*.6),x=-.225+Math.cos(a)*(.045+ch*.025),y=.105+Math.sin(a)*(.095+ch*.03),z=.27-u*2.23,offset=.0035+ch*.003+heat*.003;positions[n++]=x;positions[n++]=y-offset;positions[n++]=z;positions[n++]=x;positions[n++]=y+offset;positions[n++]=z;}}}streamG.attributes.position.needsUpdate=true;
- }
- function dispose(){if(dead)return;dead=true;mounted.removeFromParent();instances.forEach(o=>o.dispose());geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());mounted.clear();}
- const initial={time:0,charge:0,energy:100,reload:-1,reducedMotion:false};update(0,initial);
- return{update,fire,dispose,inspect:()=>({level,auxReactors:auxCount,totalReactors:auxCount+1,limiterInstances:limiterCount,expandingPanels:panels.length,streams,segments,heat,charge:lastCharge,motionTime:lastTime,disposed:dead})};
+// Ceramic ARC series. All five silhouettes share a rotating light well, floating
+// outer petals and a powered gauntlet. Nothing here determines damage or timing.
+export function createWeaponModel(request = 1, { quality = 'high' } = {}) {
+  const { level, id, capacity, charge: canCharge } = weaponDefinition(request);
+  const { root, uniforms, pivot, loft, block, oval, drum, ring, curve, bake, dispose } = sculpt(
+    quality,
+    accents[level],
+  );
+  const short = level === 1,
+    rapid = level === 2,
+    omega = level === 5;
+  const front = [0, -0.67, -1.07, -1.4, -1.55, -1.72][level],
+    width = short ? 0.81 : rapid ? 0.94 : 1;
+  const shell = rapid ? 'frost' : 'enamel',
+    trim = omega ? 0xf8ba62 : rapid ? 'vermilion' : 'brass';
+  const body = pivot(),
+    carriage = pivot(body),
+    rotor = pivot(carriage, 0, 0.002, 0.382),
+    muzzle = pivot(carriage, 0, 0.025, front - 0.04);
+  const cell = pivot(carriage),
+    petals = [],
+    satellites = [],
+    track = pivot(carriage);
+  carriage.scale.set(width, width, 1);
+  loft(carriage, 'rubber', [
+    [-0.24, 0.17, 0.22, -0.1],
+    [-0.12, 0.23, 0.38, -0.15],
+    [0.09, 0.21, 0.68, -0.26],
+    [0.23, 0.2, 0.67, -0.24],
+    [0.29, 0.16, 0.33, -0.14],
+  ]);
+  loft(
+    carriage,
+    'night',
+    [
+      [front + 0.05, 0.18, 0.18, 0.025],
+      [-0.41, 0.235, 0.25, 0.01],
+      [-0.23, 0.32, 0.32],
+      [0.225, 0.352, 0.355],
+      [0.345, 0.295, 0.284],
+    ],
+    '',
+    0.32,
+  );
+  // Dorsal blades enclose the plasma channel, leaving a slit of light.
+  for (const s of [-1, 1]) {
+    const wing = pivot(carriage);
+    petals.push({ s, wing });
+    const caseStrip = (p, c, stations, round = 0.2) =>
+      loft(
+        p,
+        c,
+        stations.map(([z, w, h, y, x]) => [z, w, h, y, s * x]),
+        '',
+        round,
+      );
+    caseStrip(wing, 'steel', [
+      [front, 0.034, 0.091, 0.04, 0.084],
+      [front + 0.038, 0.068, 0.16, 0.04, 0.084],
+      [-0.35, 0.087, 0.245, 0.015, 0.106],
+      [-0.12, 0.068, 0.29, 0.006, 0.145],
+    ]);
+    caseStrip(wing, shell, [
+      [front + 0.026, 0.042, 0.072, 0.081, 0.089],
+      [front + 0.095, 0.083, 0.16, 0.067, 0.096],
+      [-0.38, 0.126, 0.201, 0.07, 0.112],
+      [-0.195, 0.125, 0.202, 0.052, 0.13],
+      [-0.14, 0.07, 0.11, 0.038, 0.14],
+    ]);
+    caseStrip(wing, 'black', [
+      [front + 0.06, 0.036, 0.025, 0.126, 0.092],
+      [-0.39, 0.061, 0.035, 0.168, 0.104],
+      [-0.225, 0.056, 0.035, 0.159, 0.117],
+    ]);
+    caseStrip(wing, 'light', [
+      [front + 0.086, 0.012, 0.01, 0.141, 0.085],
+      [-0.39, 0.014, 0.011, 0.187, 0.095],
+      [-0.241, 0.01, 0.009, 0.177, 0.112],
+    ]);
+    for (let j = 0; j < (short ? 2 : rapid ? 6 : 4); j++) {
+      const u = (j + 1) / (short ? 3 : rapid ? 7 : 5),
+        x = 0.134 + 0.04 * u;
+      block(
+        wing,
+        rapid ? 'night' : trim,
+        [s * x, 0.078, (front + 0.09) * (1 - u) - 0.38 * u],
+        [0.013, 0.087, 0.024],
+        [0.36],
+      );
+    }
+    // Rear housing with a separate floating cheek and heat shield.
+    caseStrip(wing, shell, [
+      [-0.226, 0.044, 0.086, 0.121, 0.13],
+      [-0.144, 0.116, 0.176, 0.097, 0.13],
+      [0.046, 0.134, 0.232, 0.081, 0.133],
+      [0.214, 0.118, 0.237, 0.069, 0.134],
+      [0.305, 0.083, 0.169, 0.05, 0.125],
+      [0.329, 0.054, 0.143, 0.05, 0.119],
+    ]);
+    caseStrip(wing, 'night', [
+      [-0.134, 0.07, 0.023, 0.169, 0.134],
+      [0.065, 0.108, 0.024, 0.195, 0.143],
+      [0.202, 0.098, 0.024, 0.181, 0.134],
+      [0.245, 0.07, 0.018, 0.155, 0.126],
+    ]);
+    caseStrip(wing, shell, [
+      [-0.119, 0.037, 0.032, 0.18, 0.134],
+      [0.055, 0.08, 0.035, 0.207, 0.143],
+      [0.166, 0.075, 0.03, 0.204, 0.138],
+      [0.209, 0.044, 0.017, 0.189, 0.134],
+    ]);
+    caseStrip(wing, 'light', [
+      [-0.202, 0.018, 0.019, 0.113, 0.161],
+      [-0.078, 0.018, 0.013, 0.137, 0.193],
+      [0.038, 0.015, 0.01, 0.157, 0.195],
+    ]);
+    caseStrip(wing, 'steel', [
+      [-0.196, 0.013, 0.014, 0.121, 0.157],
+      [-0.074, 0.01, 0.009, 0.085, 0.196],
+      [0.014, 0.01, 0.009, 0.084, 0.202],
+    ]);
+    for (let i = 0; i < 8; i++)
+      block(
+        wing,
+        'steel',
+        [s * 0.201, 0.018, -0.051 + i * 0.012],
+        [0.006, 0.019, 0.004 + (i % 3) * 0.001],
+        [],
+        '',
+        0,
+      );
+    block(wing, 'black', [s * 0.203, 0.063, 0.044], [0.007, 0.086, 0.006], [0.33]);
+    block(wing, 'steel', [s * 0.203, 0.038, 0.091], [0.008, 0.006, 0.058]);
+    for (const z of [-0.079, 0.155]) {
+      drum(wing, 'steel', [s * 0.198, 0.04, z], 0.015, 0.013, [0, 0, PI / 2], '', 1, 8);
+      drum(wing, 'rubber', [s * 0.206, 0.04, z], 0.008, 0.004, [0, 0, PI / 2], '', 1, 6);
+    }
+    for (let j = 0; j < 3; j++)
+      block(
+        wing,
+        omega ? trim : 'vermilion',
+        [s * 0.2, 0.104, 0.099 + j * 0.028],
+        [0.008, 0.055, 0.014],
+        [0.33],
+      );
+    caseStrip(carriage, 'steel', [
+      [-0.42, 0.055, 0.086, -0.11, 0.099],
+      [-0.28, 0.136, 0.15, -0.119, 0.133],
+      [0.15, 0.15, 0.146, -0.103, 0.133],
+      [0.23, 0.092, 0.09, -0.11, 0.128],
+    ]);
+    caseStrip(carriage, 'black', [
+      [-0.38, 0.02, 0.045, -0.093, 0.15],
+      [-0.24, 0.022, 0.062, -0.097, 0.196],
+      [0.122, 0.021, 0.056, -0.093, 0.2],
+    ]);
+    for (let i = 0; i < 6; i++)
+      block(
+        carriage,
+        i === 5 ? 'amber' : 'titanium',
+        [s * 0.212, -0.094, -0.195 + i * 0.052],
+        [0.012, 0.054, 0.024],
+        [0.36],
+      );
+    curve(
+      carriage,
+      trim,
+      [
+        [s * 0.13, -0.13, -0.39],
+        [s * 0.173, -0.209, -0.25],
+        [s * 0.175, -0.197, -0.06],
+        [s * 0.12, -0.225, 0.059],
+      ],
+      0.017,
+    );
+  }
+  // A suspended filament is exposed when the shell opens.
+  drum(track, 'light', [0, 0, (front - 0.13) / 2], 0.052, -front - 0.085);
+  for (let i = 0; i < 3; i++) {
+    const pts = [];
+    for (let j = 0; j <= 19; j++) {
+      const a = j * 0.48 + (i * 2 * PI) / 3;
+      pts.push([0.069 * Math.cos(a), 0.069 * Math.sin(a), front + (j * (-front - 0.18)) / 19]);
+    }
+    curve(track, i === 0 ? 'hot' : trim, pts, 0.011);
+  }
+  track.position.y = 0.085;
+  for (let i = 0; i < (short ? 2 : 5); i++)
+    ring(carriage, 'steel', [0, 0.069, front + 0.077 + i * 0.061], 0.102, 0.017);
+  drum(carriage, 'lens', [0, 0.031, front], 0.094, 0.045);
+  ring(carriage, 'light', [0, 0.032, front - 0.023], 0.079, 0.009);
+  // Recessed rear turbine with a mechanical iris around the illuminated pupil.
+  for (const [c, z, r, h] of [
+    ['steel', 0.28, 0.189, 0.09],
+    ['black', 0.339, 0.182, 0.063],
+    [trim, 0.365, 0.169, 0.02],
+    ['night', 0.381, 0.158, 0.02],
+    ['lens', 0.392, 0.146, 0.016],
+  ]) {
+    drum(carriage, c, [0, 0, z], r, h, undefined, '', 1, 32);
+  }
+  for (const [r, t, c] of [
+    [0.184, 0.008, 'frost'],
+    [0.153, 0.005, 'light'],
+    [0.117, 0.006, 'steel'],
+    [0.084, 0.006, trim],
+    [0.071, 0.006, 'light'],
+  ])
+    ring(carriage, c, [0, 0, 0.403], r, t);
+  for (let i = 0; i < 32; i++) {
+    const a = (i * PI) / 16;
+    block(
+      rotor,
+      i % 8 === 0 ? 'hot' : i % 2 ? 'titanium' : 'steel',
+      [0.134 * Math.sin(a), 0.134 * Math.cos(a), 0.023],
+      [0.012, 0.027, 0.013],
+      [0, 0, -a - 0.26],
+    );
+    if (i % 2 === 0)
+      block(
+        rotor,
+        i % 4 === 0 ? 'light' : 'black',
+        [0.099 * Math.sin(a), 0.099 * Math.cos(a), 0.024],
+        [0.015, 0.026, 0.015],
+        [0, 0, -a + 0.48],
+      );
+  }
+  oval(cell, 'lens', [0, 0, 0.405], [0.134, 0.134, 0.053]);
+  ring(cell, 'light', [0, 0, 0.43], 0.04, 0.005);
+  oval(cell, 'hot', [0, 0, 0.43], [0.058, 0.058, 0.03]);
+  // Enamel spine, contrast seam, small numbered cell display.
+  loft(carriage, 'titanium', [
+    [-0.276, 0.104, 0.046, 0.158],
+    [-0.099, 0.162, 0.08, 0.173],
+    [0.183, 0.211, 0.122, 0.186],
+    [0.307, 0.197, 0.083, 0.178],
+  ]);
+  loft(carriage, shell, [
+    [-0.239, 0.088, 0.037, 0.172],
+    [-0.043, 0.121, 0.058, 0.194],
+    [0.105, 0.171, 0.07, 0.207],
+    [0.14, 0.17, 0.055, 0.21],
+  ]);
+  block(carriage, 'vermilion', [0, 0.238, 0.077], [0.165, 0.016, 0.024]);
+  block(carriage, 'night', [0, 0.213, 0.246], [0.218, 0.119, 0.152], [-0.34]);
+  block(carriage, 'lens', [0, 0.231, 0.309], [0.202, 0.105, 0.047], [-0.34]);
+  const bars = pivot(carriage, 0, 0.236, 0.336),
+    slots = short ? 6 : rapid ? 12 : 8;
+  bars.rotation.x = -0.34;
+  const meter = pivot(bars, -0.079, -0.027, 0.001);
+  const segments = [];
+  for (let i = 0; i < slots; i++) {
+    const x = ((i + 0.5) * 0.158) / slots;
+    block(bars, 'steel', [x - 0.079, -0.027, 0], [0.12 / slots, 0.012, 0.006], [], '', 0);
+    block(meter, 'light', [x, 0, 0.003], [0.12 / slots, 0.012, 0.006], [], '', 0);
+  }
+  for (let i = 0; i < 3; i++) {
+    const digit = pivot(bars, (i - 1) * 0.04, 0.012, 0.004);
+    for (const [x, y] of [
+      [0, 1],
+      [1, 0.5],
+      [1, -0.5],
+      [0, -1],
+      [-1, -0.5],
+      [-1, 0.5],
+      [0, 0],
+    ]) {
+      block(
+        digit,
+        'hot',
+        [x * 0.013, y * 0.023, 0],
+        x ? [0.005, 0.02, 0.004] : [0.022, 0.005, 0.004],
+        [],
+        '',
+        0,
+      );
+    }
+    segments.push(digit);
+  }
+  for (const s of [-1, 1]) block(bars, 'amber', [s * 0.077, 0.015, 0], [0.009, 0.023, 0.009]);
+  for (let i = 0; i < level - 3; i++) {
+    const z = -0.52 - i * 0.465,
+      swarm = pivot(carriage, 0, 0.032, z);
+    satellites.push(swarm);
+    ring(swarm, 'brass', [0, 0, 0], 0.226, 0.014);
+    ring(swarm, 'light', [0, 0, 0], 0.211, 0.008);
+    for (let j = 0; j < 6; j++) {
+      const angle = (j * PI) / 3,
+        post = pivot(swarm);
+      post.rotation.z = angle;
+      loft(post, shell, [
+        [-0.238, 0.035, 0.034, 0.221],
+        [-0.104, 0.096, 0.075, 0.24],
+        [0.044, 0.12, 0.084, 0.242],
+        [0.118, 0.094, 0.067, 0.238],
+        [0.143, 0.067, 0.042, 0.228],
+      ]);
+      block(post, 'night', [0, 0.277, 0.011], [0.079, 0.021, 0.149]);
+      block(post, 'light', [0, 0.291, 0.019], [0.031, 0.009, 0.107]);
+      block(post, trim, [0, 0.28, -0.075], [0.084, 0.021, 0.022]);
+    }
+  }
+  // Gauntlet wraps around the active cell. The support wrist sweeps out on reload.
+  const grip = pivot(body, 0.01, -0.29, 0.17);
+  loft(
+    grip,
+    'rubber',
+    [
+      [-0.151, 0.186, 0.186, -0.04],
+      [-0.032, 0.283, 0.316, -0.04],
+      [0.173, 0.299, 0.344, -0.058],
+      [0.256, 0.266, 0.253, -0.145],
+      [0.53, 0.308, 0.367, -0.506, 0.129],
+    ],
+    '',
+    0.38,
+  );
+  for (let i = 0; i < 3; i++) {
+    oval(grip, 'night', [-0.102, -0.006 - i * 0.072, -0.029], [0.106, 0.089, 0.228], [0.046, -0.19, -0.22]);
+  }
+  oval(grip, 'black', [-0.1, -0.035, 0.105], [0.134, 0.123, 0.261], [0.24, 0.19, -0.19]);
+  for (const [z, y, c] of [
+    [0.237, -0.155, 'steel'],
+    [0.265, -0.194, 'rubber'],
+    [0.28, -0.225, trim],
+    [0.31, -0.266, 'night'],
+  ])
+    drum(grip, c, [0.006, y, z], 0.179, 0.049, [2.51, 0, 0.17], '', 1, 14);
+  const hand = pivot(body, -0.052, -0.2, short ? -0.175 : -0.466);
+  loft(
+    hand,
+    'night',
+    [
+      [0.01, 0.194, 0.16, -0.094, -0.064],
+      [0.186, 0.24, 0.234, -0.191, -0.157],
+      [0.58, 0.28, 0.3, -0.49, -0.424],
+    ],
+    '',
+    0.34,
+  );
+  for (const [d, c] of [
+    [0.195, 'black'],
+    [0.234, trim],
+    [0.259, 'steel'],
+    [0.33, 'night'],
+  ]) {
+    drum(hand, c, [-0.16 - (d - 0.195) * 0.72, -d, d], 0.147, 0.049, [0.87, 0, -0.56], '', 1, 12);
+  }
+  oval(hand, 'rubber', [0, -0.056, 0], [0.38, 0.24, 0.38], [-0.35, 0.04, -0.37]);
+  oval(hand, 'steel', [-0.127, -0.033, 0.012], [0.13, 0.186, 0.252], [0.05, 0.19, -0.46]);
+  for (let j = 0; j < 4; j++) {
+    const z = -0.14 + j * 0.072;
+    oval(hand, 'black', [0.109, 0.007, z], [0.14, 0.194, 0.084], [0, 0, 0.62]);
+    oval(hand, 'night', [0.038, -0.111, z], [0.236, 0.107, 0.079], [0, 0, 0.38]);
+  }
+  oval(hand, 'rubber', [-0.115, 0.073, -0.085], [0.123, 0.124, 0.287], [-0.39, -0.09, 0.16]);
+  oval(hand, 'steel', [-0.123, 0.081, -0.153], [0.12, 0.1, 0.145], [-0.39, -0.09, 0.16]);
+  block(hand, 'vermilion', [-0.193, -0.036, 0.023], [0.025, 0.04, 0.106], [0, 0.09, -0.54]);
+  if (short) hand.scale.setScalar(0.82);
+  bake();
+  // A single flowing cell meter, clipped by index count. Digit geometry is batched per display.
+  const strip = meter.children[0].geometry;
+  const displays = segments.map((o) => {
+    const geo = o.children[0].geometry;
+    return { geo, original: geo.index.array.slice() };
+  });
+  const masks = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111];
+  let glyphs = slots,
+    shown = -1,
+    recoil = 0,
+    prime = 0,
+    state = 'IDLE',
+    dead = false,
+    phase = 0;
+  function update(
+    dt,
+    {
+      time = 0,
+      energy = capacity,
+      charge = 0,
+      reload = -1,
+      reducedMotion = false,
+      deploy = 1,
+      speed = 0,
+      sprinting = false,
+      grounded = true,
+    } = {},
+  ) {
+    if (dead) return;
+    const replacing = reload >= 0,
+      c = canCharge ? clamp(charge) : 0,
+      swap = replacing ? Math.sin(PI * clamp(reload)) : 0;
+    const motion = reducedMotion ? 0 : 1,
+      stride = motion * clamp(speed / 5) * (grounded ? 1 : 0),
+      dip = 1 - clamp(deploy);
+    recoil *= Math.exp(-dt * 14);
+    prime *= Math.exp(-dt * 16);
+    phase += dt * (1 + 6 * c + recoil * 5) * motion;
+    const t = time * motion,
+      breath = Math.sin(t * 2) * 0.006;
+    body.position.set(
+      Math.sin(t * 8) * stride * 0.023 + Math.sin(t * 1.6) * 0.004 - swap * 0.066,
+      breath + Math.cos(t * 16) * stride * 0.017 - 0.11 * dip - 0.046 * stride - 0.042 * swap,
+      recoil * 0.079 + 0.035 * swap,
+    );
+    body.rotation.set(
+      recoil * 0.082 - 0.23 * dip - 0.084 * stride + (sprinting ? -0.09 * stride : 0) + swap * 0.195,
+      -0.25 * swap,
+      0.025 * stride * Math.sin(t * 8) - 0.45 * swap - 0.14 * dip,
+    );
+    cell.position.z = 0.123 * swap;
+    rotor.rotation.z = phase * 0.41 + swap * 4;
+    track.rotation.z = phase * 2;
+    hand.position.y = -0.2 - 0.18 * swap;
+    hand.position.z = (short ? -0.175 : -0.466) + 0.42 * swap;
+    for (const { s, wing } of petals) {
+      wing.position.x = s * (0.057 * c + 0.033 * swap + 0.017 * recoil);
+      wing.rotation.z = -s * (0.17 * c + 0.15 * swap);
+      wing.rotation.y = -s * c * 0.042;
+    }
+    for (let i = 0; i < satellites.length; i++) {
+      const sat = satellites[i];
+      sat.rotation.z = phase * (i ? -0.69 : 0.59);
+      sat.scale.x = sat.scale.y = 1 + c * 0.34 + recoil * 0.135;
+    }
+    uniforms.chargePower.value = 0.73 + c * 2 + prime + recoil + Math.sin(t * 3) * 0.09;
+    const amount = replacing ? 0 : Math.max(0, Math.min(capacity, Math.ceil(energy)));
+    if (amount !== shown) {
+      shown = amount;
+      glyphs = Math.ceil((amount / capacity) * slots);
+      strip.setDrawRange(0, (glyphs * strip.index.count) / slots);
+      for (let i = 0; i < 3; i++) {
+        const value = Math.floor(amount / 10 ** (2 - i));
+        const bits = value || i === 2 ? masks[value % 10] : 0;
+        const { geo, original } = displays[i];
+        let count = 0;
+        for (let j = 0; j < 7; j++)
+          if (bits & (1 << j)) {
+            for (let k = 0; k < 36; k++) geo.index.array[count++] = original[j * 36 + k];
+          }
+        geo.index.needsUpdate = true;
+        geo.setDrawRange(0, count);
+      }
+    }
+    state = replacing ? 'RELOADING' : c ? 'CHARGING' : recoil > 0.12 ? 'FIRING' : 'IDLE';
+  }
+  update(0);
+  return {
+    root,
+    muzzle,
+    update,
+    prepare() {
+      if (!dead) prime = 1;
+    },
+    fire(power = 1) {
+      if (!dead) recoil = Math.min(1.6, Math.sqrt(power));
+    },
+    inspect: () => ({
+      level,
+      id,
+      capacity,
+      glyphs,
+      state,
+      breathPosition: body.position.toArray(),
+      evolution: satellites.length
+        ? { totalReactors: 1 + satellites.length, limiterInstances: 6 * satellites.length }
+        : null,
+    }),
+    dispose() {
+      dead = true;
+      dispose();
+    },
+  };
 }

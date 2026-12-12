@@ -1,13 +1,10 @@
-const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{pathToFileURL}=require('node:url');
+const path=require('node:path'),assert=require('node:assert/strict'),{pathToFileURL}=require('node:url');
 (async()=>{
- const base=path.resolve(__dirname,'..'),dir=path.join(base,'js/fps'),threeURL=pathToFileURL(path.join(base,'vendor/three.module.js')).href,THREE=await import(threeURL);
- const data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+ const base=path.resolve(__dirname,'..'),dir=path.join(base,'js/fps');
  const ctx=new Proxy({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),createRadialGradient:()=>({addColorStop(){}}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>k in o?o[k]:()=>{}});
  global.document={createElement:()=>({width:0,height:0,getContext:()=>ctx})};
- const read=p=>fs.readFileSync(p,'utf8'),kitURL=data(read(path.join(base,'js/fps/material-kit.js')).replace("'../../vendor/three.module.js'",JSON.stringify(threeURL))),fxURL=data(read(path.join(base,'js/fps/railgun-energy-fx.js')).replace("'../../vendor/three.module.js'",JSON.stringify(threeURL)));
- const railURL=data(read(path.join(base,'js/fps/weapon.js')).replace("'../../vendor/three.module.js'",JSON.stringify(threeURL)).replace("'./material-kit.js'",JSON.stringify(kitURL)).replace("'./railgun-energy-fx.js'",JSON.stringify(fxURL)));
- const defsURL=data(read(path.join(dir,'weapon-defs.js'))),compactURL=data(read(path.join(dir,'compact-weapons.js')).replace("'../../vendor/three.module.js'",JSON.stringify(threeURL)).replace("'./material-kit.js'",JSON.stringify(kitURL)).replace("'./weapon-defs.js'",JSON.stringify(defsURL)));
- const armoryURL=data(read(path.join(dir,'armory.js')).replace("'../../vendor/three.module.js'",JSON.stringify(threeURL)).replace("'./weapon.js'",JSON.stringify(railURL)).replace("'./compact-weapons.js'",JSON.stringify(compactURL)).replace("'./weapon-defs.js'",JSON.stringify(defsURL)));
+ const local=p=>pathToFileURL(path.join(dir,p)).href;
+ const kitURL=local('material-kit.js'),defsURL=local('weapon-defs.js'),armoryURL=local('armory.js');
  const{WEAPON_LEVELS,weaponDefinition,shotFor}=await import(defsURL),{createWeaponModel}=await import(armoryURL),{createSurfaceKit}=await import(kitURL);
  assert.equal(WEAPON_LEVELS.length,6);assert.equal(weaponDefinition(NaN).level,1);assert.equal(weaponDefinition(88).level,5);
  for(const level of[1,2]){const shot=shotFor(level,1);assert.equal(shot.cost,1);assert.equal(shot.damage,WEAPON_LEVELS[level].damage);assert.equal(shot.pierce,1);}
