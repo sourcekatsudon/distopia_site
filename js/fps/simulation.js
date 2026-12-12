@@ -7,7 +7,7 @@ export function applyDamage(player,damage){const absorbed=Math.min(player.shield
 export function weaponShot(charge=0){const c=clamp(charge,0,1);return {damage:c>.15?110+310*c:55,cost:c>.15?14+22*c:5,cooldown:c>.15?.72:.23,pierce:c>.15,power:c>.15?1+c*2:1};}
 export function createProgress(){return {stage:0,escaped:false,gatePowered:false,elapsed:0,stages:[6,14,22,26,28].map(total=>({total,spawned:0,kills:0,timer:0,started:false,cleared:false}))};}
 export function gateReady(progress,index){const s=progress.stages[index];return !!s&&s.spawned>=s.total&&s.kills>=s.total;}
-export function circleBlocked(x,z,y,boxes,r=.4){return boxes.some(b=>{if(b.enabled===false||y-1.7>=(b.maxY??4)||y+.15<(b.minY??0))return false;const cx=clamp(x,b.minX,b.maxX),cz=clamp(z,b.minZ,b.maxZ);return (x-cx)**2+(z-cz)**2<r*r;});}
+export function circleBlocked(x,z,y,boxes,r=.4){return boxes.some(b=>{if(b.enabled===false||y-1.7>=(b.maxY??4)||y+.15<(b.minY??0))return false;const cx=clamp(x,b.minX,b.maxX),cz=clamp(z,b.minZ,b.maxZ);if((x-cx)**2+(z-cz)**2>=r*r)return false;return !b.parts||circleBlocked(x,z,y,b.parts,r);});}
 export function movePlayer(p,dx,dz,boxes,r=.4){const out={...p},steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.18));for(let i=0;i<steps;i++){if(!circleBlocked(out.x+dx/steps,out.z,out.y,boxes,r))out.x+=dx/steps;if(!circleBlocked(out.x,out.z+dz/steps,out.y,boxes,r))out.z+=dz/steps;}return out;}
 export function rayBoxDistance(origin,direction,b,max=200){
  if(b.enabled===false)return Infinity;let lo=0,hi=max;
@@ -15,7 +15,10 @@ export function rayBoxDistance(origin,direction,b,max=200){
   const d=direction[axis],o=origin[axis],lower=b[min]??0,upper=b[maxKey]??4;
   if(Math.abs(d)<1e-8){if(o<lower||o>upper)return Infinity;}else{let a=(lower-o)/d,c=(upper-o)/d;if(a>c)[a,c]=[c,a];lo=Math.max(lo,a);hi=Math.min(hi,c);if(lo>hi)return Infinity;}
  }
- return lo;
+ if(!b.parts)return lo;
+ let closest=Infinity;
+ for(const part of b.parts)closest=Math.min(closest,rayBoxDistance(origin,direction,part,max));
+ return closest;
 }
 export function hasSight(a,b,boxes){const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);if(!len)return true;const origin={x:a.x,y:a.y??1.5,z:a.z},dir={x:dx/len,y:0,z:dz/len};return !boxes.some(box=>rayBoxDistance(origin,dir,box,len)<len-.2);}
 export function nearestNode(nodes,p){let best=-1,d=Infinity;nodes.forEach((n,i)=>{const v=(n.x-p.x)**2+(n.z-p.z)**2;if(v<d){d=v;best=i;}});return best;}
