@@ -159,34 +159,35 @@ export function floorMap(map, plan) {
   if (spec.sector !== 0) wall('rear', 0, start + 0.05, 44, 0.22, 18);
   if (spec.sector !== 3) wall('lift', 0, start - end - 0.25, 44, 0.48, 18);
   let local = { ...data, staticBoxes: boxes, s: { ...data.s, name: spec.title } };
+  const partitions = [];
+  function partition(id, x, z, w, h, depth, style) {
+    const collider = {
+      id,
+      tag: 'wall',
+      destructibleId: id,
+      segment: spec.sector,
+      minX: x - w / 2,
+      maxX: x + w / 2,
+      minY: 0,
+      maxY: h,
+      minZ: z - depth / 2,
+      maxZ: z + depth / 2,
+      enabled: true,
+    };
+    partitions.push({
+      id,
+      collider,
+      segment: spec.sector,
+      type: 'wall',
+      style,
+      position: { x, y: h / 2, z },
+      size: { x: w, y: h, z: depth },
+    });
+  }
   if (plan.floor === 0) {
-    // Freestanding blast shield beside reception, also useful before the first ambush.
-    const id = 'env-0-wall-lobby',
-      collider = {
-        id,
-        tag: 'wall',
-        destructibleId: id,
-        segment: 0,
-        minX: 2.4,
-        maxX: 3.8,
-        minZ: 2.1,
-        maxZ: 2.5,
-        minY: 0,
-        maxY: 2.15,
-        enabled: true,
-      };
-    local.destructibles = [
-      ...data.destructibles,
-      {
-        id,
-        collider,
-        segment: 0,
-        type: 'wall',
-        position: { x: 3.1, y: 1.075, z: 2.3 },
-        size: { x: 1.4, y: 2.15, z: 0.4 },
-      },
-    ];
-    for (const a of [-1, 1]) wall('file' + a, 5.6 * a, start - 7.4, 3.6, 1, 3.3);
+    partition('env-0-wall-lobby', 3.1, 2.3, 2.65, 2.62, 0.32, 'records');
+    for (const side of [-1, 1])
+      partition('env-0-archive-' + side, 5.6 * side, start - 7.4, 3.6, 3.3, 0.72, 'archive');
   }
   if (plan.floor === 2) {
     for (let d = 16; d < 65; d += 8)
@@ -218,6 +219,20 @@ export function floorMap(map, plan) {
       guide: Array.from({ length: Math.floor(end / 4) }, (_, j) => ({ ...at(2 + j * 4), width: 10 })),
     };
   }
+  if (spec.room) {
+    // Breakable dividers off the main aisle. Never attach them to mission gates.
+    for (const side of [-1, 1])
+      partition(
+        'divider-' + spec.code + '-' + side,
+        5.3 * side,
+        start - (plan.floor === 4 ? 21 : 13.8),
+        4.1,
+        plan.floor === 5 ? 2 : 2.7,
+        0.22,
+        plan.floor === 5 ? 'diner' : 'records',
+      );
+  }
+  local.destructibles = [...local.destructibles, ...partitions];
   const view = { ...map, segmentLayout: (i) => (i === spec.sector ? local : original(i)) };
   if (spec.room) {
     view.centerAt = (i, d) => (i === 2 ? 0 : map.centerAt(i, d));
