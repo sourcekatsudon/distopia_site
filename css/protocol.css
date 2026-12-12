@@ -68,3 +68,75 @@
 
 .gp-content[data-phase="flight"] .gp-stage canvas{cursor:crosshair}
 .gp-content:not([data-phase="play"]):not([data-phase="flight"]) .gp-touch{display:none}
+
+/* LAST ORDER — mission, equipment and lift doors */
+.gp-hud .gp-mission [data-hud="objective"]{color:#7affdc;font-weight:700;font-size:14px}
+.gp-tools{position:absolute;left:50%;bottom:42px;transform:translateX(-50%);display:flex;gap:4px}
+.gp-tools button{appearance:none;pointer-events:none;white-space:pre;border:1px solid #779baa77;border-radius:4px;background:#061624ce;color:#b6e4f5;padding:8px;font:600 11px monospace}
+.gp-tools button.lit{background:#96ffdd;color:#142334}
+.gp-clue{position:absolute;top:150px;right:32px;color:#ffd68a;font:12px monospace;text-shadow:1px 1px 2px black}
+.gp-lift{position:absolute;inset:0;z-index:8;display:grid;place-items:center;isolation:isolate;color:#cffcf6;font:bold clamp(18px,4vw,42px) monospace;background:#050d17;letter-spacing:.12em;animation:lift-in .32s ease-out}
+.gp-lift:before,.gp-lift:after{content:"";position:absolute;inset:0 50% 0 0;z-index:-1;background:linear-gradient(90deg,#101825,#233348,#121a28);border-right:2px solid #75ffda;animation:lift-door .35s ease-out}
+.gp-lift:after{inset:0 0 0 50%;border:0;animation-name:lift-right}
+@keyframes lift-door{from{transform:translateX(-100%)}}
+@keyframes lift-right{from{transform:translateX(100%)}}
+@keyframes lift-in{from{background:transparent}}
+.gp-tools[hidden],.gp-lift[hidden],.gp-clue[hidden]{display:none}
+.gp-is-touch .gp-tools{bottom:157px;gap:3px}
+.gp-is-touch .gp-tools button{pointer-events:auto;touch-action:none;font:600 10px sans-serif;min-height:40px;min-width:43px;padding:3px}
+.gp-is-touch .gp-mission [data-hud="objective"]{font-size:11px}
+.gp-is-touch .gp-clue{top:104px;right:14px;font-size:9px}
+@media(orientation:landscape) and (max-height:600px){
+ .gp-is-touch .gp-tools{bottom:33px;display:grid;grid-template-columns:repeat(3,1fr);left:calc(50% - 141px)}
+ .gp-is-touch .gp-tools[hidden]{display:none}
+ .gp-is-touch .gp-clue{top:81px;right:74px}
+}
+@media(orientation:portrait){
+ .gp-is-touch .gp-touch-auto{bottom:203px}
+ .gp-is-touch .gp-tools{width:95%;justify-content:center}
+}
+@media(prefers-reduced-motion:reduce){.gp-lift,.gp-lift:before,.gp-lift:after{animation:none}}
+.gp-hint:not(:empty){background:#041019d9;padding:4px 10px;border-radius:4px}
+.gp-tools{z-index:2}
+.gp-clue[hidden]{display:none}
+.gp-is-touch .gp-tools{z-index:14}
+@media(orientation:portrait){
+ .gp-is-touch .gp-vitals,.gp-is-touch .gp-energy{bottom:224px}
+ .gp-is-touch .gp-energy span:nth-of-type(2) b{font-size:10px}
+ .gp-is-touch .gp-hint{top:105px;bottom:auto;width:90vw;max-width:90vw}
+ .gp-is-touch .gp-alert{top:154px}
+ .gp-is-touch .gp-clue{top:138px}
+}
+@media(orientation:landscape) and (max-height:600px){
+ .gp-is-touch .gp-hint{top:99px;bottom:auto;font-size:9px}
+ .gp-is-touch .gp-alert{top:16px;width:35vw;padding:3px;left:49%}
+ .gp-is-touch .gp-alert small,.gp-is-touch .gp-alert span{display:none}
+ .gp-is-touch .gp-clue{right:20px;top:90px}
+ .gp-is-touch .gp-tools{left:calc(50% - 131px)}
+ .gp-is-touch .gp-tools button{min-width:40px}
+}
+@media(orientation:landscape) and (max-width:650px){
+ .gp-is-touch .gp-tools{left:50%;bottom:154px;display:flex}
+ .gp-is-touch .gp-tools[hidden]{display:none}
+ .gp-is-touch .gp-vitals,.gp-is-touch .gp-energy{bottom:205px;transform:scale(.76);transform-origin:bottom}
+}
+
+/* Keep the optical assembly and the central sight line unobstructed. */
+.gp-energy:before, .gp-mission:before { content:none }
+@media (min-width:721px) {
+ .gp-content:not(.gp-is-touch) .gp-hud .gp-vitals, .gp-content:not(.gp-is-touch) .gp-hud .gp-energy {
+   width:clamp(138px,15vw,210px);
+   padding:10px 12px; gap:3px; bottom:20px;
+   clip-path:none; border:0; text-shadow:0 1px 4px #000;
+   background:linear-gradient(105deg,#020a12df,#020a1280);
+ }
+ .gp-content:not(.gp-is-touch) .gp-hud .gp-energy {right:15px;background:linear-gradient(270deg,#020a12df,#020a1280)}
+ .gp-content:not(.gp-is-touch) .gp-hud .gp-vitals {left:15px}
+ .gp-content:not(.gp-is-touch) .gp-hud .gp-energy small {font-size:10px;letter-spacing:0;line-height:1.3;padding:0;border:0;color:white}
+ .gp-content:not(.gp-is-touch) .gp-hud .gp-energy span, .gp-content:not(.gp-is-touch) .gp-hud .gp-vitals span {align-items:baseline;font-size:10px;letter-spacing:.04em}
+ .gp-content:not(.gp-is-touch) .gp-hud .gp-energy b, .gp-content:not(.gp-is-touch) .gp-hud .gp-vitals b {font:700 clamp(14px,1.55vw,20px) ui-monospace,monospace}
+ .gp-content:not(.gp-is-touch) .gp-hud .gp-energy b[data-hud="charge"] {font-size:11px;letter-spacing:0;white-space:nowrap}
+ .gp-content:not(.gp-is-touch) .gp-hud [data-hud="hpbar"]::-webkit-meter-optimum-value {background:#cbfff1}
+ .gp-content:not(.gp-is-touch) .gp-hud [data-hud="chargebar"]::-webkit-meter-optimum-value {background:#ff9564}
+ .gp-content:not(.gp-is-touch) .gp-hud meter {height:5px}
+}

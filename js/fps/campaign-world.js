@@ -31,7 +31,10 @@ export function createCampaignWorld({scene,quality='high',seed=731,blueprint=cre
   const cols=Math.ceil(hw*2/3),tileWidth=hw*2/cols;
   for(let z=s.startZ-2;z>s.endZ;z-=4)for(let x=0;x<cols;x++)add(box,M.metal,-hw+(x+.5)*tileWidth,.015,z,tileWidth-.12,.05,3.82);
   for(let z=s.startZ-4;z>s.endZ;z-=10){add(box,M.edge,0,H-.30,z,hw*2,.32,.45);for(const side of[-1,1]){add(box,M.dark,side*(hw-.40),H*.5,z,.60,H,.64);add(box,M.red,side*(hw-.73),H*.58,z+.34,.045,H*.36,.04);}}
-  for(const b of data.staticBoxes){const x=(b.minX+b.maxX)/2,z=(b.minZ+b.maxZ)/2,w=b.maxX-b.minX,d=b.maxZ-b.minZ,h=b.maxY-b.minY,y=b.minY+h/2;
+  for(const b of data.staticBoxes){
+   // These solids have dedicated geometry in order-set.
+   if(b.tag.startsWith('vessel')||b.tag.startsWith('file'))continue;
+   const x=(b.minX+b.maxX)/2,z=(b.minZ+b.maxZ)/2,w=b.maxX-b.minX,d=b.maxZ-b.minZ,h=b.maxY-b.minY,y=b.minY+h/2;
    add(box,M.dark,x,y,z,w,h,d);
    if(b.tag.startsWith('outer')){for(let zz=s.startZ-2;zz>s.endZ;zz-=4){const side=x<0?-1:1;add(panel,M.metal,side*(hw-.008),Math.min(H*.43,3.1),zz,3.75,Math.min(H*.70,5.5),.065,0,side*Math.PI/2);add(box,M.edge,side*(hw-.12),H-.8,zz,.15,.15,3.70);add(box,M.red,side*(hw-.06),.85,zz,.04,.05,.8);}}
    else if(b.tag.includes('baffle')){if(b.tag.startsWith('curve')){const side=b.tag.includes('left')?-1:1,edge=side<0?b.maxX:b.minX;add(panel,M.metal,edge-side*.012,2.35,z,3.85,3.7,.06,0,-side*Math.PI/2);add(box,M.red,edge-side*.055,.5,z,.035,.055,2.7);add(box,M.edge,edge-side*.04,4.35,z,.08,.18,3.8);}for(const sign of[-1,1]){add(box,M.metal,x,y,z+sign*(d/2+.025),Math.max(.1,w-.12),Math.max(.1,h-.13),.05);for(let u=-w/2+.22;u<w/2;u+=.75)add(box,M.edge,x+u,y,z+sign*(d/2+.065),.04,h-.25,.055);add(box,M.hazard,x,.30,z+sign*(d/2+.075),w,.32,.035);add(box,M.red,x,Math.min(h-.3,3.7),z+sign*(d/2+.08),Math.min(w,1.5),.055,.035);}}
@@ -99,7 +102,9 @@ export function createCampaignWorld({scene,quality='high',seed=731,blueprint=cre
   for(let r=0;r<rows.length;r++){const here=rows[r],near=rows[r+1]||[];for(let i=0;i<here.length;i++){const a=here[i];for(const b of here.slice(i+1)){if(b.x-a.x>4)break;if(clear(a,b)){a.links.push(b.index);b.links.push(a.index);}}for(const b of near)if(Math.abs(b.x-a.x)<=3.6&&Math.abs(b.z-a.z)<=4.1&&clear(a,b)){a.links.push(b.index);b.links.push(a.index);}}}
   navVersion++;
  }
- function ensureAt(z){if(dead)return false;playerZ=Number.isFinite(z)?z:8;const index=segmentAt(playerZ);if(index===current)return false;const want=new Set();for(let i=index-1;i<=index+(low?1:2);i++)if(i>=0&&i<SEGMENTS.length)want.add(i);let changed=false;for(const [i,c]of loaded)if(!want.has(i)){c.dispose();loaded.delete(i);unloads++;changed=true;}for(const i of want)if(!loaded.has(i)){build(i);changed=true;}current=index;if(changed){refreshArrays();refreshNavigation();}return changed;}
+ function ensureAt(z){if(dead)return false;playerZ=Number.isFinite(z)?z:8;const index=segmentAt(playerZ);if(index===current)return false;// Lift doors seal each floor. No neighboring room should leak into its lighting or collision mesh.
+  for(const chunk of loaded.values()){chunk.dispose();unloads++;}
+  loaded.clear();build(index);current=index;refreshArrays();refreshNavigation();return true;}
  function signalEntry(x,z){let nearest=null,best=4;for(const chunk of loaded.values())for(const bay of chunk.bays){const d=Math.hypot(bay.x-x,bay.z-z);if(d<best){best=d;nearest=bay;}}if(nearest)nearest.life=3.2;return !!nearest;}
  function update(dt,time){if(dead)return;M.update?.(time);windowMaterial.uniforms.time.value=time;dustMaterial.uniforms.time.value=time;for(const chunk of loaded.values())chunk.update(dt,time);practicals[0].position.set(-3,4.8,playerZ-16);if(practicals[1])practicals[1].position.set(3,3.8,playerZ+3);}
  function dispose(){if(dead)return;dead=true;for(const c of loaded.values())c.dispose();loaded.clear();colliders.length=navNodes.length=destructibles.length=entries.length=0;root.removeFromParent();geometries.forEach(g=>g.dispose());textures.forEach(t=>t.dispose());ownedMaterials.forEach(m=>m.dispose());M.dispose();root.clear();layouts.clear();}

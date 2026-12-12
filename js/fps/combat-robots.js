@@ -1,84 +1,519 @@
-import * as THREE from '../../vendor/three.module.js';
-import {createRobot} from './robots.js';
-import {createSurfaceKit} from './material-kit.js';
+import * as T from '../../vendor/three.module.js';
+import { sculpt } from './sculpt.js';
+import { buildBrood, buildDirector } from './brood.js';
+import { COMBATANTS, ENEMY_DEFS } from './combat.js';
 
-const MULTIPLIER={head:2,core:2.2,armor:1,limb:.8};
-const NAMES={drone:'SCOUT DRONE',soldier:'EXECUTION SOLDIER',assassin:'RUSH ASSASSIN',sniper:'SNIPER UNIT',guardian:'SHIELD GUARDIAN',heavy:'HEAVY ENFORCER',turret:'SUPPRESSION TURRET'};
-export function createCombatRobot(type,{seed=1,quality='high'}={}){
- if(!NAMES[type])type='soldier';const high=quality==='high',base=type==='turret'?null:createRobot(type==='drone'?'drone':type==='heavy'?'heavy':'soldier',{seed,quality});
- const root=base?base.root:new THREE.Group();root.name=NAMES[type];
- if(type==='drone'||type==='soldier'||type==='heavy'){
-  const original=base.hitMeshes.slice(),hitMeshes=original.slice(),visible=new Map(),state={state:'IDLE',moving:false,stagger:0};let dead=false;root.traverse(o=>visible.set(o,o.visible));
-  return{root,hitMeshes,update(dt,time,s={}){if(dead)return;s=s||{};state.state=s.state==='STAGGER'?'STAGGER':s.state==='TELEGRAPH'||s.state==='ATTACK'||(s.telegraph||0)>0?'ATTACK':s.state||'IDLE';state.moving=!!s.moving;state.stagger=s.stagger||0;base.update(Number.isFinite(dt)?Math.max(0,dt):0,Number.isFinite(time)?time:0,state);},reset(){if(dead)return;for(const[o,v]of visible)o.visible=v;root.visible=true;root.rotation.set(0,0,0);hitMeshes.splice(0,hitMeshes.length,...original);base.update(1,0,{moving:false,state:'IDLE'});},dispose(){if(dead)return;dead=true;base.dispose();}};
- }
- const hitMeshes=base?base.hitMeshes.slice():[],geometries=new Set(),materials=new Set(),shieldMeshes=new Set(),surface=type==='turret'?createSurfaceKit({quality}):null;let disposed=false;
- const G=g=>(geometries.add(g),g),M=m=>(materials.add(m),m),clone=key=>M(surface[key].clone());
- // Existing roles use the established model with no duplicate embellishment.
- const extra=new THREE.Group();extra.name=type+' role equipment';root.add(extra);
- const armor=surface?clone('anodized'):M(new THREE.MeshStandardMaterial({color:0x26333e,metalness:.72,roughness:.64})),steel=surface?clone('titanium'):M(new THREE.MeshStandardMaterial({color:0x697a87,metalness:.86,roughness:.43})),dark=surface?clone('skeleton'):M(new THREE.MeshStandardMaterial({color:0x0b131d,metalness:.65,roughness:.68}));
- // Match the main shells without changing geometry, hit regions or animation.
- for(const[m,color,metalness,roughness,emissive,power,env]of[[armor,0x6e818e,.60,.48,0x4b6475,.22,1.1],[steel,0xaebfca,.80,.34,0x5e7686,.16,1.25],[dark,0x1b2833,.45,.68,0x263440,.12,.75]]){m.color.setHex(color);m.metalness=metalness;m.roughness=roughness;m.emissive.setHex(emissive);m.emissiveIntensity=power;m.envMapIntensity=env;m.normalMap=null;m.roughnessMap=null;m.metalnessMap=null;m.clearcoat=0;}
- const red=M(new THREE.MeshStandardMaterial({color:0x370308,emissive:0xff112b,emissiveIntensity:2.8,roughness:.3,metalness:.2}));
- const cube=G(new THREE.BoxGeometry(1,1,1)),cyl=G(new THREE.CylinderGeometry(1,1,1,high?14:8)),ball=G(new THREE.IcosahedronGeometry(1,1));
- const group=(name,parent=extra,x=0,y=0,z=0)=>{const g=new THREE.Group();g.name=name;g.position.set(x,y,z);parent.add(g);return g;};
- function mesh(g,m,p,x=0,y=0,z=0,part='',rx=0,ry=0,rz=0){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);p.add(o);if(part){o.userData={part,multiplier:MULTIPLIER[part]};hitMeshes.push(o);}return o;}
- const box=(p,m,x,y,z,w,h,d,part='',rx=0,ry=0,rz=0)=>{const o=mesh(cube,m,p,x,y,z,part,rx,ry,rz);o.scale.set(w,h,d);return o;};
- const tube=(p,m,x,y,z,r,length,part='',axis='z')=>{const o=mesh(cyl,m,p,x,y,z,part,axis==='z'?Math.PI/2:0,0,axis==='x'?Math.PI/2:0);o.scale.set(r,length,r);return o;};
- function rod(p,m,a,b,r,part='limb'){const av=new THREE.Vector3(...a),bv=new THREE.Vector3(...b),delta=bv.clone().sub(av),o=mesh(cyl,m,p,0,0,0,part);o.position.copy(av).add(bv).multiplyScalar(.5);o.scale.set(r,delta.length(),r);o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());return o;}
- function plate(points,depth,m,p,x=0,y=0,z=0,part='armor'){const s=new THREE.Shape();points.forEach(([a,b],i)=>i?s.lineTo(a,b):s.moveTo(a,b));s.closePath();const g=G(new THREE.ExtrudeGeometry(s,{depth,bevelEnabled:high,bevelSize:.012,bevelThickness:.009,bevelSegments:1,curveSegments:1}));g.translate(0,0,-depth/2);return mesh(g,m,p,x,y,z,part);}
- const blades=[],spinners=[];let rifle=null,shield=null,shieldMaterial=null,headPivot=null,shieldActive=true;
- if(type==='assassin'){
-  root.scale.set(.74,1.12,.78);
-  for(const sign of[-1,1]){const b=group('exposed actuator and red blade '+sign,extra,sign*.48,1.43,.25);rod(b,steel,[0,.25,-.08],[0,-.28,.04],.036);tube(b,steel,0,-.08,.06,.065,.26,'limb','y');
-   plate([[-.026,-.29],[.030,-.30],[.057,-.87],[0,-1.12],[-.047,-.78]],.025,red,b,0,0,.10,'limb');plate([[-.055,.14],[.06,.12],[.035,-.43],[-.038,-.53]],.04,steel,b,0,0,.02,'limb');blades.push({g:b,sign});
-   plate([[0,0],[.09,.17],[.18,.51],[.05,.41],[-.02,.20]],.055,dark,extra,sign*.43,1.92,-.16,'armor').rotation.z=-sign*.46;
-   rod(extra,steel,[sign*.19,1.11,-.16],[sign*.23,1.89,-.22],.035);box(extra,red,sign*.19,1.82,-.245,.026,.27,.035,'core');
+const PI = Math.PI,
+  sides = [-1, 1];
+const colors = {
+  sniper: 0xff2645,
+  soldier: 0xff3411,
+  guardian: 0x12bcff,
+  assassin: 0xff1952,
+  drone: 0xff4019,
+  guard: 0xff8c18,
+  turret: 0xff4322,
+  heavy: 0xff5412,
+  hound: 0xff3257,
+  spitter: 0x99ff12,
+  director: 0xff135b,
+};
+
+// All actors face +Z. Rig transforms are shared by the visible geometry and ray tests.
+export function createCombatRobot(type, { quality = 'high', seed = 1 } = {}) {
+  if (!COMBATANTS[type]) type = 'soldier';
+  const kit = sculpt(quality, colors[type]);
+  const { root, uniforms, bake, hitMeshes, owned } = kit;
+  root.name = COMBATANTS[type].name;
+  const size = type === 'heavy' ? 1.52 : type === 'guard' ? 0.88 : type === 'guardian' ? 1.08 : 1;
+  const rig = kit.pivot(root);
+  rig.scale.setScalar(size);
+  const fly = type === 'drone',
+    machine = !!ENEMY_DEFS[type];
+  const animate =
+    type === 'director'
+      ? buildDirector(kit, rig)
+      : type === 'spitter' || type === 'hound'
+        ? buildBrood(kit, rig, type)
+        : fly || type === 'turret'
+          ? buildProbe(kit, rig, fly)
+          : buildSuit(kit, rig, type);
+  bake(machine ? { head: 2, core: 2.2, limb: 0.8 } : { head: 1.7, core: 1.55, limb: 0.8 });
+  // A soft projected contact patch anchors feet even when shadows are disabled.
+  const patchGeo = new T.PlaneGeometry(1, 1),
+    patchMat = new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader:
+        'varying vec2 p;void main(){p=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader:
+        'varying vec2 p;void main(){gl_FragColor=vec4(0.,.006,.012,.72*(1.-smoothstep(.03,.5,length(p))));}',
+    });
+  owned.add(patchGeo);
+  owned.add(patchMat);
+  const shadow = new T.Mesh(patchGeo, patchMat);
+  shadow.rotation.x = -PI / 2;
+  shadow.position.y = 0.018;
+  shadow.userData.contact = true;
+  const footprint = type === 'director' ? 3.8 : fly ? 1.38 : 1.78;
+  shadow.scale.set(footprint, type === 'hound' || type === 'spitter' ? 2.56 : footprint * 0.69, 1);
+  rig.add(shadow);
+  let stride,
+    walk,
+    alert,
+    kick,
+    swing,
+    dead = false;
+  const offset = (seed * 2.39996) % (PI * 2);
+  function update(dt, t, state = {}) {
+    if (dead) return;
+    const moving = state.moving ? 1 : 0;
+    walk += (moving - walk) * (1 - Math.exp(-12 * dt));
+    stride += dt * (type === 'assassin' || type === 'hound' ? 12 : type === 'heavy' ? 4 : 7.2) * walk;
+    alert += ((state.telegraph > 0 ? 1 : 0) - alert) * (1 - Math.exp(-9 * dt));
+    kick = state.firing ? 1 : kick * Math.exp(-dt * 13);
+    swing = state.strike ? 1 : Math.max(0, swing - dt * 4);
+    const hit = Math.min(1, Math.max(0, state.stagger || 0) * 6.25);
+    uniforms.impact.value = hit * hit * 0.95;
+    uniforms.plasma.value.setHex(state.hacked ? 0x25ffbe : colors[type]);
+    uniforms.chargePower.value = 0.38 + alert * (3.6 + Math.cos(t * 26) * 1.2) + kick * 3.8;
+    animate(t + offset, stride, walk, alert, hit, kick, Math.sin(swing * 2.37), state);
   }
-  const crest=plate([[-.035,0],[.035,0],[.025,.30],[0,.47],[-.025,.30]],.035,dark,extra,0,2.39,-.05,'armor');crest.rotation.x=-.25;
- }else if(type==='sniper'){
-  root.scale.set(.88,1.03,.95);
-  // Suppress the infantry's paired red lenses; the independent elevated monocular is the weak point.
-  for(let i=hitMeshes.length-1;i>=0;i--){const m=hitMeshes[i];if(m.userData.part==='head'&&(m.material.emissive?.r||0)>.8){m.visible=false;hitMeshes.splice(i,1);}}
-  rifle=group('long precision rifle',extra,.35,1.62,.12);
-  box(rifle,dark,0,0,.25,.20,.17,.63,'limb');box(rifle,steel,0,.06,.52,.14,.045,.29,'limb');
-  for(const sign of[-1,1]){box(rifle,armor,sign*.095,.01,.83,.055,.095,.85,'limb');box(rifle,red,sign*.10,.055,.92,.015,.012,.62,'limb');rod(extra,steel,[sign*.30,1.82,.06],[.35+sign*.10,1.57,.35],.035);}
-  tube(rifle,steel,0,.01,1.38,.068,.39,'limb');tube(rifle,dark,0,.01,1.57,.046,.12,'limb');tube(rifle,red,0,.01,1.64,.027,.024,'limb');
-  tube(rifle,dark,0,.17,.29,.075,.31,'limb');tube(rifle,red,0,.17,.47,.047,.016,'core');
-  const optic=group('single targeting optic',extra,-.04,2.25,.28);tube(optic,dark,0,0,0,.105,.12,'head');tube(optic,red,0,0,.091,.057,.021,'head');
-  rod(extra,dark,[-.38,1.93,-.19],[-.48,2.85,-.21],.016);box(extra,red,-.48,2.84,-.21,.045,.065,.045,'head');for(const o of [...optic.children]){o.position.add(optic.position);extra.add(o);}extra.remove(optic);
- }else if(type==='guardian'){
-  root.scale.set(1.20,1.02,1.08);shield=group('front guardian energy shield',extra,-.05,1.29,.60);
-  const outline=[[-.58,-.67],[-.69,-.40],[-.69,.48],[-.48,.70],[.48,.70],[.69,.48],[.69,-.40],[.58,-.67]];
-  const frame=plate(outline,.09,dark,shield,0,0,0,'armor');frame.scale.set(1.05,1.05,1);shieldMeshes.add(frame);
-  const faceShape=new THREE.Shape();outline.forEach(([x,y],i)=>i?faceShape.lineTo(x*.90,y*.90):faceShape.moveTo(x*.90,y*.90));faceShape.closePath();const faceG=G(new THREE.ShapeGeometry(faceShape));
-  shieldMaterial=M(new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false,uniforms:{time:{value:0},strength:{value:1}},vertexShader:'varying vec2 p;void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 p;uniform float time,strength;void main(){vec2 v=p*vec2(11.,11.);vec2 period=vec2(1.73205,3.);vec2 a=mod(v,period)-period*.5,b=mod(v-vec2(.866025,1.5),period)-period*.5;vec2 h=dot(a,a)<dot(b,b)?a:b;vec2 q=abs(h);float d=max(q.x,dot(q,vec2(.5,.866025)));float edge=1.-smoothstep(.015,.065,abs(d-.866025));float pulse=.88+.12*sin(time*7.);gl_FragColor=vec4(1.30,.018,.07,(.10+edge*.44)*(.45+strength*.55)*pulse);}'}));
-  const face=mesh(faceG,shieldMaterial,shield,0,0,.056,'armor');shieldMeshes.add(face);
-  for(const sign of[-1,1]){const rail=box(shield,steel,sign*.61,.01,.065,.045,1.17,.05,'armor');shieldMeshes.add(rail);const light=box(shield,red,sign*.58,.02,.095,.019,.90,.02,'armor');shieldMeshes.add(light);rod(extra,steel,[sign*.37,1.70,.20],[sign*.36,1.25,.56],.045);}
-  // The helmet and separate elevated optical port stay above the shield's top edge.
-  tube(extra,dark,0,2.25,.27,.094,.12,'head');tube(extra,red,0,2.25,.345,.061,.026,'head');
- }else if(type==='turret'){
-  const baseGroup=group('fixed tripod and lift mast');
-  for(let i=0;i<3;i++){const a=i*Math.PI*2/3,x=Math.sin(a),z=Math.cos(a);rod(baseGroup,steel,[x*.22,.72,z*.22],[x*.54,.31,z*.54],.055);rod(baseGroup,dark,[x*.54,.31,z*.54],[x*.76,.085,z*.76],.072);box(baseGroup,armor,x*.76,.055,z*.76,.31,.11,.40,'limb',0,a);const j=mesh(ball,steel,baseGroup,x*.54,.31,z*.54,'limb');j.scale.setScalar(.10);}
-  tube(baseGroup,armor,0,.63,0,.40,.28,'armor','y');tube(baseGroup,steel,0,.88,0,.23,.31,'limb','y');tube(baseGroup,dark,0,1.08,0,.29,.14,'armor','y');
-  headPivot=group('gimballed suppression head',extra,0,1.30,0);
-  plate([[-.49,-.15],[-.39,.20],[-.14,.35],[.35,.32],[.51,.05],[.38,-.21],[-.31,-.25]],.55,armor,headPivot,0,0,0,'armor');
-  box(headPivot,dark,0,.01,.31,.64,.24,.075,'armor');tube(headPivot,steel,0,.19,.34,.12,.09,'head');tube(headPivot,red,0,.19,.405,.074,.025,'head');
-  tube(headPivot,dark,0,-.20,.14,.14,.14,'core');tube(headPivot,red,0,-.20,.225,.089,.025,'core');
-  for(const sign of[-1,1]){const gun=group('rotating barrel cluster '+sign,headPivot,sign*.34,-.025,.44);for(let j=0;j<4;j++){const a=j*Math.PI/2;tube(gun,steel,Math.cos(a)*.067,Math.sin(a)*.067,.33,.027,.64,'limb');}for(const z of[.10,.57])tube(gun,dark,0,0,z,.115,.055,'armor');tube(gun,red,0,0,.68,.048,.025,'limb');spinners.push(gun);}
-  for(const sign of[-1,1]){box(headPivot,dark,sign*.48,.09,-.05,.12,.30,.51,'armor');box(headPivot,red,sign*.548,.15,-.09,.018,.055,.26,'armor');}
- }
- // Only new equipment is batched. The existing robot's independently animated meshes are untouched.
- function batch(parent){for(const child of [...parent.children])if(child.isGroup)batch(child);const bins=new Map();for(const o of parent.children)if(o.isMesh){const key=o.material.uuid+':'+(o.userData.part||'');if(!bins.has(key))bins.set(key,[]);bins.get(key).push(o);}for(const list of bins.values()){if(list.length<2)continue;const arrays={position:[],normal:[],uv:[]};let isShield=false;for(const o of list){o.updateMatrix();const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();g.applyMatrix4(o.matrix);for(const key in arrays){const a=g.getAttribute(key);if(a)for(const v of a.array)arrays[key].push(v);}g.dispose();parent.remove(o);const i=hitMeshes.indexOf(o);if(i>=0)hitMeshes.splice(i,1);if(shieldMeshes.delete(o))isShield=true;}const g=G(new THREE.BufferGeometry());for(const key in arrays)if(arrays[key].length)g.setAttribute(key,new THREE.Float32BufferAttribute(arrays[key],key==='uv'?2:3));const o=new THREE.Mesh(g,list[0].material);o.userData={...list[0].userData};parent.add(o);if(o.userData.part)hitMeshes.push(o);if(isShield)shieldMeshes.add(o);}}
- batch(extra);const initialHits=hitMeshes.slice(),initialVisibility=new Map();root.traverse(o=>initialVisibility.set(o,o.visible));
- const forwarded={state:'IDLE',moving:false,stagger:0};let aim=0,lastShieldHP=90;
- function setShield(on){if(!shield||on===shieldActive)return;shieldActive=on;shield.visible=on;for(const m of shieldMeshes){m.visible=on;const i=hitMeshes.indexOf(m);if(on&&i<0)hitMeshes.push(m);if(!on&&i>=0)hitMeshes.splice(i,1);}}
- function update(dt,time,state={}){if(disposed)return;state=state||{};dt=Number.isFinite(dt)?Math.max(0,dt):0;time=Number.isFinite(time)?time:0;const warn=state.state==='TELEGRAPH'||state.state==='ATTACK'||(state.telegraph||0)>0;aim+=(Number(warn)-aim)*Math.min(1,dt*9);forwarded.state=state.state==='STAGGER'?'STAGGER':warn?'ATTACK':state.state||'IDLE';forwarded.moving=!!state.moving;forwarded.stagger=state.stagger||0;base?.update(dt,time,forwarded);
-  red.emissiveIntensity=2.7+aim*1.8+Math.sin(time*(warn?18:3)+seed)*.18;
-  for(const b of blades){b.g.rotation.x=-.15-aim*.85;b.g.rotation.z=b.sign*(.08+Math.sin(time*8)*.025*(state.moving?1:0));}
-  if(rifle)rifle.rotation.x=-.04-aim*.09;if(headPivot)headPivot.rotation.x=-aim*.10;for(let i=0;i<spinners.length;i++)spinners[i].rotation.z+=dt*(1.4+aim*22)*(i%2?-1:1);
-  if(shield){lastShieldHP=Number.isFinite(state.shieldHP)?Math.max(0,state.shieldHP):90;setShield(lastShieldHP>0);shieldMaterial.uniforms.time.value=time;shieldMaterial.uniforms.strength.value=Math.min(1,lastShieldHP/90);}
- }
- function reset(){if(disposed)return;root.visible=true;root.rotation.set(0,0,0);for(const[o,v]of initialVisibility)o.visible=v;hitMeshes.splice(0,hitMeshes.length,...initialHits);shieldActive=true;if(shield)shield.visible=true;lastShieldHP=90;aim=0;base?.update(1,0,{moving:false,state:'IDLE'});update(0,0,{moving:false,state:'IDLE',shieldHP:90});}
- function dispose(){if(disposed)return;disposed=true;extra.removeFromParent();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());surface?.dispose();base?.dispose();root.removeFromParent();root.clear();}
- return{root,hitMeshes,update,reset,dispose};
+  function reset() {
+    if (dead) return;
+    stride = offset;
+    walk = alert = kick = swing = 0;
+    for (const m of hitMeshes) {
+      m.visible = true;
+      delete m.userData.enemy;
+    }
+    root.visible = true;
+    root.rotation.set(0, 0, 0);
+    update(0, 0);
+  }
+  reset();
+  return {
+    root,
+    hitMeshes,
+    update,
+    reset,
+    dispose() {
+      if (dead) return;
+      dead = true;
+      kit.dispose();
+    },
+  };
+}
+
+function buildSuit(k, rig, type) {
+  const { pivot, block, loft, oval, link, drum, ring, curve } = k;
+  const human = type === 'guard',
+    heavy = type === 'heavy',
+    shield = type === 'guardian',
+    rush = type === 'assassin',
+    scope = type === 'sniper';
+  const plate = human
+    ? 0xcd4021
+    : rush
+      ? 'carapace'
+      : heavy
+        ? 0xe4a541
+        : scope
+          ? 0x728199
+          : shield
+            ? 0x597fb7
+            : 'enamel';
+  const fabric = human ? 0x28333f : 'rubber',
+    width = heavy ? 1.34 : rush || scope ? 0.85 : 1;
+  const hips = pivot(rig, 0, 1.045, 0),
+    chest = pivot(hips, 0, 0.06, 0),
+    head = pivot(chest, 0, 0.93, 0.08);
+  const legs = [],
+    arms = [];
+  loft(
+    hips,
+    'night',
+    [
+      [-0.17, 0.34, 0.22],
+      [-0.06, 0.51, 0.24],
+      [0.101, 0.48, 0.214],
+      [0.174, 0.257, 0.163, -0.045],
+    ],
+    'body',
+    0.35,
+  );
+  link(chest, fabric, [0, -0.04, 0], [0, 0.61, 0], 0.18, 0.24, 'body');
+  for (let j = 0; j < 3; j++)
+    block(
+      chest,
+      human ? 'night' : 'steel',
+      [0, 0.117 + j * 0.097, 0.126],
+      [0.286 + j * 0.016, 0.076, 0.143],
+      [-0.09],
+      'body',
+      0.24,
+    );
+  loft(
+    chest,
+    fabric,
+    [
+      [-0.216, 0.45, 0.47, 0.478],
+      [-0.08, 0.66 * width, 0.52, 0.476],
+      [0.139, 0.59 * width, 0.472, 0.492],
+      [0.201, 0.41, 0.272, 0.54],
+    ],
+    'body',
+    0.32,
+  );
+  block(chest, 'steel', [0, 0.5, -0.226], [0.42, 0.487, 0.162], [0.06], 'body', 0.17);
+  link(chest, 'black', [0, 0.681, 0], [0, 0.951, 0.083], 0.137, 0.113, 'body');
+  drum(chest, 'steel', [0, 0.527, 0.236], 0.109, 0.049, undefined, 'body', 1, 10);
+  drum(chest, 'lens', [0, 0.527, 0.267], 0.077, 0.054, undefined, 'core');
+  ring(chest, 'light', [0, 0.527, 0.299], 0.057, 0.01, [], 'core');
+  drum(chest, 'hot', [0, 0.527, 0.298], 0.029, 0.014, undefined, 'core');
+  for (const s of sides) {
+    const outer = s * width;
+    block(
+      chest,
+      plate,
+      [outer * 0.187, 0.563, 0.186],
+      [0.251 * width, 0.218, 0.117],
+      [0.07, s * 0.27, s * 0.198],
+      'body',
+      0.23,
+    );
+    block(
+      chest,
+      'night',
+      [outer * 0.197, 0.414, 0.18],
+      [0.209 * width, 0.107, 0.103],
+      [0.16, s * 0.27, s * 0.197],
+      'body',
+    );
+    block(
+      chest,
+      human ? 'rubber' : 'steel',
+      [s * 0.222, 0.682, 0.131],
+      [0.071, 0.18, 0.18],
+      [0.27, s * 0.13, -s * 0.21],
+      'body',
+    );
+    curve(
+      chest,
+      'steel',
+      [
+        [s * 0.242, 0.54, -0.173],
+        [s * 0.197, 0.302, -0.176],
+        [s * 0.173, 0.223, 0.056],
+        [s * 0.161, 0.35, 0.164],
+      ],
+      0.029,
+      'body',
+    );
+    if (human) {
+      block(hips, 'rubber', [s * 0.232, 0.067, 0.112], [0.144, 0.176, 0.163], [0, s * 0.29, 0], 'body');
+      block(hips, 'steel', [s * 0.235, 0.102, 0.177], [0.132, 0.069, 0.071], [0, s * 0.29, 0], 'body');
+      for (let j = 0; j < 3; j++)
+        block(chest, 'night', [s * (0.066 + j * 0.073), 0.296, 0.188], [0.062, 0.146, 0.066], [], 'body');
+    }
+    if (scope || rush || heavy) {
+      const extent = heavy ? 0.68 : scope ? 0.53 : 0.72,
+        height = heavy ? 1.23 : scope ? 1.39 : 1.09;
+      link(
+        chest,
+        plate,
+        [s * 0.198, 0.463, -0.214],
+        [s * extent, height, -0.324],
+        heavy ? 0.169 : 0.077,
+        heavy ? 0.145 : 0.013,
+        'armor',
+        6,
+      );
+      link(chest, 'light', [s * 0.311, 0.682, -0.238], [s * extent, height, -0.305], 0.019, 0.009);
+    }
+    // Split knee, planted boot, and protective greave.
+    const thigh = pivot(hips, s * 0.155, 0, 0),
+      calf = pivot(thigh, 0, -0.46, 0);
+    legs.push({ s, thigh, calf });
+    const r = heavy ? 0.172 : rush ? 0.096 : 0.123;
+    link(thigh, fabric, [0, 0.018, 0], [0, -0.448, 0], r, 0.081, 'limb');
+    oval(thigh, human ? fabric : 'steel', [0, -0.2, 0], [r * 2.23, 0.413, r * 2.26], [], 'limb');
+    block(
+      thigh,
+      human ? 'night' : plate,
+      [s * r * 0.507, -0.214, 0.075],
+      [r * 1.26, 0.275, r * 1.18],
+      [0.185, s * 0.33, 0],
+      'limb',
+      0.24,
+    );
+    if (human) block(thigh, 'steel', [0, -0.311, 0.018], [0.255, 0.049, 0.242], [], 'limb');
+    link(calf, 'rubber', [0, 0, 0], [0, -0.478, 0], 0.091, 0.065, 'limb');
+    oval(calf, plate, [0, -0.016, 0.082], [0.205, 0.225, 0.149], [], 'limb');
+    oval(calf, 'steel', [0, -0.015, 0.13], [0.143, 0.156, 0.086], [], 'limb');
+    link(calf, human ? fabric : plate, [0, -0.108, 0.022], [0, -0.413, 0.008], r * 0.9, r * 0.6, 'limb');
+    block(calf, 'black', [0, -0.48, 0.066], [r * 1.66, 0.156, 0.332], [], 'limb', 0.26);
+    block(calf, 'steel', [0, -0.459, 0.155], [r * 1.66, 0.11, 0.189], [0.12], 'limb', 0.22);
+    // Hinged pauldrons are separate removable armour regions.
+    const arm = pivot(chest, outer * 0.377, 0.621, -0.024),
+      fore = pivot(arm, 0, -0.359, 0);
+    arms.push({ s, arm, fore });
+    oval(arm, fabric, [0, -0.139, 0], [0.211, 0.473, 0.221], [], 'limb');
+    const cap = heavy ? 0.47 : rush ? 0.245 : 0.316;
+    loft(
+      arm,
+      plate,
+      [
+        [-0.179, 0.199, 0.224],
+        [-0.029, cap, cap],
+        [0.068, cap, cap * 0.97],
+        [0.158, cap * 0.79, cap * 0.629],
+      ],
+      'armor',
+      0.33,
+      [s * 0.043, -0.014, 0],
+      [0, 0, s * 0.277],
+    );
+    block(arm, 'night', [s * 0.052, 0.01, 0.154], [cap * 0.674, 0.066, 0.028], [0, 0, s * 0.277], 'armor');
+    block(arm, 'light', [s * 0.056, 0.01, 0.169], [cap * 0.415, 0.017, 0.012], [0, 0, s * 0.277], 'armor');
+    link(fore, 'night', [0, 0, 0], [0, -0.326, 0], 0.114, 0.078, 'limb');
+    link(fore, human ? 'steel' : plate, [0, -0.056, 0], [0, -0.272, 0], r * 1.076, r * 0.81, 'limb', 8);
+    oval(fore, 'black', [0, -0.363, 0], [0.168, 0.207, 0.195], [], 'limb');
+    for (let j = 0; j < 3; j++)
+      block(fore, 'steel', [s * 0.063, -0.314 - j * 0.043, 0.038], [0.074, 0.031, 0.112], [], 'limb');
+    if (rush) {
+      for (const q of [-1, 1])
+        link(fore, 'light', [q * 0.079, -0.199, 0.035], [q * 0.112, -0.74, 0.24], 0.047, 0.002, 'limb', 5);
+    } else if (s === -1 || heavy) {
+      const pod = pivot(fore, 0, -0.43, 0.119);
+      pod.rotation.x = PI / 2;
+      const ext = scope ? 0.63 : heavy ? 0.423 : 0.258;
+      loft(
+        pod,
+        'night',
+        [
+          [-0.262, 0.124, 0.117],
+          [0, 0.19, 0.181],
+          [ext - 0.04, 0.151, 0.151],
+          [ext, 0.128, 0.123],
+        ],
+        'limb',
+        0.24,
+      );
+      block(pod, 'steel', [0, 0.054, 0.018], [0.203, 0.087, 0.365], [], 'limb');
+      ring(pod, 'light', [0, 0, ext + 0.004], 0.045, 0.014, [], 'limb');
+      drum(pod, 'lens', [0, 0, ext], 0.039, 0.018, undefined, 'limb');
+    }
+  }
+  // Security staff have a fabric hood, exposed lower face, wraparound optics and headsets.
+  if (human) {
+    oval(head, 'black', [0, 0, 0], [0.39, 0.458, 0.416], [], 'head');
+    oval(head, 0xb77a59, [0, -0.061, 0.079], [0.323, 0.36, 0.337], [], 'head');
+    oval(head, 0xc88961, [0, -0.065, 0.231], [0.069, 0.084, 0.067], [-0.26], 'head');
+    oval(head, 0x533933, [0, -0.156, 0.143], [0.24, 0.16, 0.178], [], 'head');
+    block(head, 0x462f2a, [0, -0.127, 0.235], [0.102, 0.014, 0.009], [], 'head');
+    oval(head, 'night', [0, 0.122, -0.019], [0.439, 0.286, 0.491], [], 'head');
+    block(head, plate, [0, 0.142, 0.146], [0.415, 0.084, 0.254], [0.12], 'head', 0.31);
+    block(head, 'lens', [0, 0.041, 0.164], [0.387, 0.123, 0.141], [0.132], 'head', 0.29);
+    for (const s of sides) {
+      block(head, 'amber', [s * 0.101, 0.041, 0.236], [0.122, 0.021, 0.009], [0, 0, s * 0.087], 'head');
+      drum(head, 'steel', [s * 0.209, 0.012, -0.037], 0.112, 0.073, [0, 0, PI / 2], 'head');
+      drum(head, plate, [s * 0.246, 0.012, -0.037], 0.082, 0.032, [0, 0, PI / 2], 'head');
+    }
+    curve(
+      head,
+      'black',
+      [
+        [0.23, 0.006, 0],
+        [0.227, -0.092, 0.118],
+        [0.126, -0.151, 0.245],
+        [0.063, -0.151, 0.259],
+      ],
+      0.014,
+      'head',
+    );
+  } else {
+    oval(head, 'night', [0, 0.028, -0.024], [0.421, 0.495, 0.45], [], 'head');
+    loft(
+      head,
+      plate,
+      [
+        [-0.206, 0.297, 0.246, 0.078],
+        [-0.081, 0.463, 0.356, 0.08],
+        [0.094, 0.412, 0.387, 0.053],
+        [0.173, 0.321, 0.387, 0.027],
+        [0.251, 0.168, 0.271, -0.008],
+      ],
+      'head',
+      0.37,
+    );
+    loft(
+      head,
+      'lens',
+      [
+        [0.127, 0.412, 0.095, 0.071],
+        [0.195, 0.36, 0.113, 0.051],
+        [0.258, 0.219, 0.09, 0.05],
+      ],
+      'head',
+      0.28,
+    );
+    for (const s of sides) {
+      block(head, 'light', [s * 0.064, 0.05, 0.26], [0.127, 0.026, 0.013], [0, 0, s * 0.212], 'head');
+      block(
+        head,
+        'steel',
+        [s * 0.148, -0.094, 0.166],
+        [0.051, 0.14, 0.066],
+        [0.201, s * 0.474, -s * 0.349],
+        'head',
+      );
+      drum(head, 'steel', [s * 0.211, 0.02, -0.021], 0.123, 0.052, [0, 0, PI / 2], 'head', 1, 8);
+    }
+    if (scope) {
+      drum(head, 'night', [0, 0.048, 0.263], 0.128, 0.175, undefined, 'head');
+      ring(head, 'light', [0, 0.048, 0.358], 0.101, 0.013, [], 'head');
+      oval(head, 'hot', [0, 0.048, 0.35], [0.101, 0.101, 0.06], [], 'head');
+    } else block(head, 'hot', [0, 0.034, 0.265], [0.03, rush ? 0.278 : 0.053, 0.013], [], 'head');
+  }
+  let barrier;
+  if (shield) {
+    barrier = pivot(chest, 0.12, 0.143, 0.74);
+    for (const s of sides) {
+      block(barrier, 'steel', [s * 0.609, 0, 0], [0.077, 1.31, 0.092], [], 'shield');
+      block(barrier, 'light', [s * 0.609, 0, 0.051], [0.026, 1.256, 0.012], [], 'shield');
+      for (const q of sides) {
+        link(barrier, 'light', [s * 0.613, q * 0.64, 0], [s * 0.39, q * 0.915, 0], 0.022, 0.022, 'shield');
+        link(barrier, 'light', [s * 0.39, q * 0.915, 0], [0, q * 0.915, 0], 0.022, 0.022, 'shield');
+      }
+    }
+    const geo = new T.PlaneGeometry(1.22, 1.81),
+      mat = new T.ShaderMaterial({
+        transparent: true,
+        side: T.DoubleSide,
+        depthWrite: false,
+        vertexShader:
+          'varying vec2 p;void main(){p=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+        fragmentShader:
+          'varying vec2 p;void main(){vec2 a=abs(p);if(a.x+a.y*1.48>1.03)discard;float h=smoothstep(.45,.5,max(a.x,a.y));float grid=step(.949,fract((p.x+p.y*1.48)*17.));gl_FragColor=vec4(.025,.61,1.,.12+.37*h+.16*grid);}',
+      });
+    k.owned.add(geo);
+    k.owned.add(mat);
+    const field = new T.Mesh(geo, mat);
+    field.userData = { part: 'shield', multiplier: 1 };
+    k.hitMeshes.push(field);
+    barrier.add(field);
+  }
+  return (t, phase, walk, alert, hit, kick, strike, state) => {
+    const bob = Math.sin(t * 2) * 0.013;
+    hips.position.y = 1.045 + bob - 0.048 * Math.abs(Math.cos(phase)) * walk - 0.065 * alert;
+    hips.rotation.y = Math.sin(phase) * walk * 0.096;
+    chest.rotation.set(
+      0.078 + walk * 0.096 - hit * 0.28 + alert * 0.07 - kick * 0.057,
+      -0.11 + 0.13 * Math.sin(phase) * walk + strike * 0.65,
+      hit * -0.1,
+    );
+    head.rotation.set(-0.083 - alert * 0.13 + hit * 0.33, 0.116 + Math.sin(t * 1.71) * 0.086, 0);
+    for (const { s, thigh, calf } of legs) {
+      thigh.rotation.set(
+        -0.245 + s * (0.122 + Math.sin(phase) * walk * 0.587),
+        0,
+        s * (0.155 + 0.076 * alert),
+      );
+      calf.rotation.x = 0.321 + walk * Math.max(0, s * Math.cos(phase)) * 0.66 + 0.17 * alert;
+    }
+    for (const { s, arm, fore } of arms) {
+      const raised = s === -1 || heavy || shield;
+      const punch = s === -1 ? strike : 0;
+      const draw = state.punch && s === -1 ? alert : 0;
+      const wind = rush ? 0.59 * alert : 0;
+      arm.rotation.set(
+        (rush ? 0.193 : raised ? -0.61 : -0.207) +
+          draw * 0.76 -
+          wind +
+          walk * Math.sin(phase) * s * 0.204 -
+          punch * 0.897,
+        -s * 0.29,
+        s * (0.291 + 0.24 * draw + wind),
+      );
+      fore.rotation.set(
+        (rush ? -0.52 : raised ? -0.78 : -1.22) - 0.142 * alert + kick * 0.189 + punch * 0.716,
+        0,
+        -s * (raised ? 0.31 : 0.497),
+      );
+    }
+    if (barrier) {
+      const visible = state.shieldHP !== 0;
+      barrier.visible = visible;
+      for (const child of barrier.children) child.visible = visible;
+    }
+  };
+}
+
+function buildProbe(k, rig, fly) {
+  const { pivot, loft, block, ring, drum, oval, link } = k;
+  const hull = pivot(rig),
+    wings = [];
+  if (!fly) {
+    for (let i = 0; i < 3; i++) {
+      const leg = pivot(rig);
+      leg.rotation.y = (2 * i * PI) / 3;
+      link(leg, 'steel', [0, 1.08, 0.112], [0, 0.159, 0.72], 0.121, 0.074, 'limb');
+      link(leg, 'brass', [0, 0.64, 0], [0, 0.177, 0.61], 0.066, 0.048, 'limb');
+      block(leg, 'black', [0, 0.095, 0.69], [0.296, 0.19, 0.409], [], 'limb');
+    }
+    drum(rig, 'black', [0, 0.753, 0], 0.215, 0.9, [], 'body');
+    for (let j = 0; j < 3; j++)
+      drum(rig, j === 1 ? 'vermilion' : 'steel', [0, 0.897 + j * 0.114, 0], 0.332, 0.087, [], 'body');
+  }
+  oval(hull, 'night', [0, 0, 0], [0.856, 0.743, 0.87], [], 'body');
+  loft(
+    hull,
+    fly ? 'enamel' : 'vermilion',
+    [
+      [-0.476, 0.346, 0.239, 0.091],
+      [-0.21, 0.822, 0.391, 0.176],
+      [0.148, 0.743, 0.347, 0.211],
+      [0.346, 0.471, 0.193, 0.198],
+    ],
+    'armor',
+    0.31,
+  );
+  drum(hull, 'steel', [0, 0, 0.292], 0.236, 0.19, undefined, 'head', 1, 12);
+  drum(hull, 'lens', [0, 0, 0.378], 0.203, 0.116, undefined, 'core');
+  ring(hull, 'light', [0, 0, 0.438], 0.158, 0.022, [], 'core');
+  oval(hull, 'hot', [0, 0, 0.436], [0.158, 0.158, 0.094], [], 'core');
+  for (const s of sides) {
+    const wing = pivot(hull, s * 0.358, 0.073, -0.082);
+    wings.push({ s, wing });
+    drum(wing, 'steel', [s * 0.079, 0, 0], 0.137, 0.379, [0, 0, PI / 2], 'limb');
+    if (fly) {
+      const fan = pivot(wing, s * 0.377, 0.064, 0);
+      ring(fan, 'night', [0, 0, 0], 0.262, 0.076, [PI / 2, 0, 0], 'limb');
+      ring(fan, 'light', [0, 0, 0], 0.204, 0.017, [PI / 2, 0, 0], 'limb');
+      for (let i = 0; i < 3; i++) {
+        const a = i * 2.0944;
+        link(fan, 'titanium', [0, 0, 0], [Math.sin(a) * 0.216, 0, Math.cos(a) * 0.216], 0.039, 0.022, 'limb');
+      }
+      link(wing, 'enamel', [s * 0.129, -0.025, -0.065], [s * 0.443, 0.453, -0.543], 0.126, 0.017, 'limb', 6);
+      link(wing, 'steel', [s * 0.047, -0.09, 0.064], [s * 0.279, -0.379, 0.331], 0.082, 0.026, 'limb', 6);
+      block(wing, 'light', [s * 0.27, -0.354, 0.306], [0.071, 0.059, 0.081], [], 'limb');
+    } else {
+      block(wing, 'steel', [s * 0.106, -0.078, 0], [0.331, 0.57, 0.711], [0, 0, -s * 0.127], 'limb', 0.24);
+      for (let j = 0; j < 2; j++) {
+        drum(wing, 'black', [s * 0.109, -0.229 + j * 0.255, 0.431], 0.108, 0.303, undefined, 'limb');
+        ring(wing, 'light', [s * 0.109, -0.229 + j * 0.255, 0.584], 0.077, 0.016, [], 'limb');
+      }
+    }
+  }
+  return (t, phase, walk, alert, hit, kick) => {
+    hull.position.set(0, (fly ? 1.68 + 0.081 * Math.sin(t * 2.46) : 1.482) + alert * 0.032, -kick * 0.083);
+    hull.rotation.set(
+      -0.052 + walk * 0.091 - kick * 0.153,
+      Math.sin(t * 1.6) * 0.11,
+      hit * 0.28 + (fly ? 0.108 * Math.sin(t * 2) : 0),
+    );
+    for (const { s, wing } of wings)
+      wing.rotation.z = fly ? s * (0.16 + 0.147 * Math.sin(t * 4) + alert * 0.645) : 0;
+  };
 }
