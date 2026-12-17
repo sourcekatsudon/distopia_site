@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Chicken House II ｜ 身長変動・一人称FPS</title>
+  <link rel="stylesheet" href="css/chicken-house-ii.css">
+</head>
+<body>
+  <main id="ch2-root" class="ch2-shell">
+    <div class="ch2-stage" aria-label="3Dゲームステージ"></div>
+    <div class="ch2-damage" hidden aria-hidden="true"></div>
+    <div class="ch2-growth-aura" hidden aria-hidden="true"></div>
+
+    <section class="ch2-hud" aria-label="HUD">
+      <div class="ch2-topbar">
+        <span class="ch2-brand"><b>CHICKEN HOUSE II</b> · 1ST PERSON AIM</span>
+        <button type="button" class="ch2-mini-btn" data-action="hud-pause">PAUSE</button>
+        <button type="button" class="ch2-mini-btn" data-action="hud-retry">RETRY</button>
+      </div>
+
+      <div class="ch2-boss-panel" data-hud="boss-panel" hidden>
+        <div class="ch2-boss-row">
+          <strong>COLOSSUS DIRECTOR MK-II</strong>
+          <span data-hud="boss-height">BOSS 12.2m / YOU 1.4m</span>
+          <span data-hud="boss-hp">1850 / 1850</span>
+        </div>
+        <progress data-hud="boss-bar" max="100" value="100"></progress>
+      </div>
+
+      <div class="ch2-mission">
+        <small>SCALE-SHIFT FPS // 1ST PERSON</small>
+        <strong data-hud="phase">店内交戦</strong>
+        <span data-hud="objective">敵を倒して巨大化せよ！</span>
+        <small data-hud="kills">KILLS 0 · BREAK 0</small>
+      </div>
+
+      <div class="ch2-toast" data-hud="toast" role="status" hidden></div>
+
+      <div class="ch2-crosshair" aria-hidden="true"><i></i><i></i></div>
+      <div class="ch2-hit" hidden aria-hidden="true">×</div>
+      <div class="ch2-cover-badge" data-hud="cover" hidden>UNDER COVER // 家具下から撃ち返せ</div>
+
+      <div class="ch2-scale-panel">
+        <div class="ch2-metric-row">
+          <span>HEIGHT</span>
+          <b data-hud="height">1.40 m</b>
+        </div>
+        <div class="ch2-tier" data-hud="tier">HUMAN / 室内戦</div>
+        <div class="ch2-height-track">
+          <div class="ch2-height-fill" data-hud="heightbar"></div>
+        </div>
+        <div class="ch2-height-marks">
+          <span>0.3m 家具下</span>
+          <span>3.1m 壁/屋根破壊</span>
+          <span>12.2m ボス目線</span>
+        </div>
+        <div class="ch2-submetrics">
+          <span>EYE <strong data-hud="eye">1.23 m</strong></span>
+          <span>SPEED <strong data-hud="speed">5.3 m/s</strong></span>
+        </div>
+        <div class="ch2-metric-row">
+          <span>HP</span>
+          <b data-hud="hp">100</b>
+        </div>
+        <meter data-hud="hpbar" min="0" max="100" value="100"></meter>
+        <div class="ch2-invuln-tag" data-hud="invuln" hidden>SHIELD GUARD // 連続被弾保護中</div>
+      </div>
+
+      <div class="ch2-power-panel">
+        <small>FIREPOWER // 1ST PERSON</small>
+        <b data-hud="power">1.2x</b>
+        <span data-hud="damage">40 DMG</span>
+      </div>
+
+      <p class="ch2-controls-help">
+        WASD 移動 · マウス 照準 · 左クリック 射撃 · 右長押し チャージ射撃 · Space ジャンプ · Shift ダッシュ · Esc ポーズ · R 即リトライ
+      </p>
+    </section>
+
+    <section class="ch2-overlay" role="dialog" aria-modal="true" aria-labelledby="ch2-overlay-title">
+      <div class="ch2-card">
+        <p class="ch2-overline">CHICKEN HOUSE II // SEPARATE ENTRY</p>
+        <h1 id="ch2-overlay-title" data-overlay="title">CHICKEN HOUSE II</h1>
+        <p class="ch2-desc" data-overlay="desc"></p>
+        <p class="ch2-stats" data-overlay="stats" hidden></p>
+        <ul class="ch2-rules">
+          <li>常に銃を構えた一人称照準FPS（三人称・俯瞰・搭乗切替なし）</li>
+          <li>敵を倒すたびに巨大化＆火力大幅アップ／被弾ごとに縮小＆弱体（無敵時間で連続被弾保護）</li>
+          <li>0.82m未満に縮小したらテーブル・カウンターの下へ逃げ込んで撃ち返せる</li>
+          <li>3.1m以上に成長して屋根と壁を突き破り、屋外の12.2m巨大ロボと同じ目線で決戦！</li>
+        </ul>
+        <div class="ch2-actions">
+          <button type="button" class="ch2-btn ch2-btn-primary" data-action="start">マウス照準で出撃</button>
+          <button type="button" class="ch2-btn" data-action="drag">ドラッグ照準で出撃</button>
+          <button type="button" class="ch2-btn ch2-btn-retry" data-action="retry" hidden>即リトライ (R)</button>
+        </div>
+        <div class="ch2-settings">
+          <label><input type="checkbox" data-setting="mute"> ミュート</label>
+          <label><input type="checkbox" data-setting="motion" checked> 画面揺れ</label>
+          <label>画質
+            <select data-setting="quality">
+              <option value="high">高画質</option>
+              <option value="medium">標準</option>
+              <option value="low">軽量</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section class="ch2-fallback" hidden>
+      <h2>WebGL を初期化できませんでした</h2>
+      <p>WebGL 2 対応ブラウザで開き直してください。</p>
+    </section>
+  </main>
+
+  <script type="module" src="js/chicken-house-ii/runtime.js"></script>
+</body>
+</html>
